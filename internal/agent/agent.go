@@ -327,7 +327,9 @@ func New(ctx context.Context, cfg config.Config, store conversation.Store, catal
 	cancelar := &genai.FunctionDeclaration{
 		Name: "cancelar_pedido",
 		Description: "Cancela el pedido ACTIVO del cliente. Úsala SOLO cuando el cliente pida explícitamente " +
-			"cancelar su pedido (ej. \"cancelar mi pedido\", \"ya no lo quiero\", \"anula mi pedido\").",
+			"cancelar su pedido (ej. \"cancelar mi pedido\", \"ya no lo quiero\", \"anula mi pedido\"). Un " +
+			"\"no\" o \"No, gracias\" suelto NUNCA es cancelar: contesta otra pregunta (por ejemplo, si guarda " +
+			"la ubicación).",
 		Parameters: &genai.Schema{Type: genai.TypeObject, Properties: map[string]*genai.Schema{}},
 	}
 
@@ -576,10 +578,20 @@ func (a *Agent) HandleMessage(ctx context.Context, from, text string) (Resultado
 	// pedido quedó activo hasta que el conductor lo canceló a mano. Si NO se canceló en este
 	// turno pero el modelo lo afirma, se cancela en código. t.cancelo lo marca el
 	// dispatch de la tool.
+	//
+	// PERO solo si el cliente pidió cancelar (08/12). El 27/11 Raúl tocó "No, gracias" para NO
+	// guardar su dirección; el modelo lo leyó como "no quiero el pedido", dijo "cancelé tu pedido"
+	// y este candado lo canceló DE VERDAD (#1228). Si lo que escribió no suena a cancelar (un "no"
+	// suelto contesta otra pregunta), no se cancela nada: se le pregunta.
 	if !t.cancelo && afirmaCancelado(reply) {
-		log.Printf("[fantasma] %s: el modelo dijo cancelado sin llamar cancelar_pedido; se fuerza", from)
-		if forzado, ok := a.forzarCancelacionSiHaceFalta(from); ok {
-			reply = forzado
+		if pideCancelarPedido(text) || dudaDeCancelar(text) {
+			log.Printf("[fantasma] %s: el modelo dijo cancelado sin llamar cancelar_pedido; se fuerza", from)
+			if forzado, ok := a.forzarCancelacionSiHaceFalta(from); ok {
+				reply = forzado
+			}
+		} else if _, hay := a.store.GetActivePedido(from); hay {
+			log.Printf("[fantasma] %s: el modelo dijo cancelado y el cliente no lo pidió (%q); NO se cancela", from, text)
+			reply = "Tu pedido sigue en curso 😊 ¿Quieres cancelarlo? Si es así, escríbeme *cancelar* y lo hago."
 		}
 	}
 
