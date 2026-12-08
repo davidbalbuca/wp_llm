@@ -12,6 +12,8 @@ import (
 	"log"
 	"strings"
 
+	"google.golang.org/genai"
+
 	"wp-llm-gas/internal/conversation"
 	"wp-llm-gas/internal/georoutes"
 )
@@ -94,7 +96,7 @@ func ubicacionYaNombrada(dirs []georoutes.SavedDirection, lat, lng float64) (str
 func (a *Agent) ResponderGuardarUbicacion(from, texto string) (string, bool) {
 	pend, hay := a.store.GetPendingGuardarUbicacion(from)
 	if !hay {
-		return "", false
+		return a.responderGuardarSinPendiente(from, texto)
 	}
 	respuesta := normalizarRespuesta(texto)
 
@@ -176,3 +178,47 @@ func aliasEscrito(texto string) (string, bool) {
 	}
 	return limpio, true
 }
+
+// responderGuardarSinPendiente atiende un botón del menú de guardar cuando el bot ya OLVIDÓ que lo
+// había mostrado (08/12). La marca vive solo en memoria: si el bot se reinicia entre la pregunta
+// y la respuesta (un despliegue), el "No, gracias" llegaba al modelo como si fuera un mensaje
+// suelto, y el modelo lo leyó como "no quiero el pedido": el 27/11 canceló el #1228 de Raúl, que
+// tuvo que escribir "necesito el pedido". Si el ÚLTIMO menú con esos botones que se le mostró es
+// el de guardar la ubicación, el botón es para él: "No" se agradece y sigue; "Casa"/"Trabajo" no se
+// pueden guardar sin la ubicación olvidada, así que se sigue con el pedido.
+func (a *Agent) responderGuardarSinPendiente(from, texto string) (string, bool) {
+	respuesta := normalizarRespuesta(texto)
+	esNo := respuesta == normalizarRespuesta(BotonNoGuardar)
+	esGuardar := respuesta == normalizarRespuesta(BotonGuardarCasa) || respuesta == normalizarRespuesta(BotonGuardarTrabajo)
+	if !esNo && !esGuardar {
+		return "", false
+	}
+	if !ultimoMenuFueGuardarUbicacion(a.store.History(from)) {
+		return "", false
+	}
+	if esNo {
+		log.Printf("[guardar-ubic] %s no quiso guardar (el bot había olvidado la pregunta)", from)
+		return "Sin problema 😊 Sigamos con tu pedido.", true
+	}
+	log.Printf("[guardar-ubic] %s quiso guardar, pero el bot olvidó la ubicación; sigue el pedido", from)
+	return "Seguimos con tu pedido 😊 Para guardar esta ubicación, compártela de nuevo cuando quieras.", true
+}
+
+// ultimoMenuFueGuardarUbicacion mira, de lo último que dijo el bot hacia atrás, el primer menú que
+// tenía un botón "No, gracias" (también lo usa el de cambio de color): true si era el de guardar.
+func ultimoMenuFueGuardarUbicacion(historial []*genai.Content) bool {
+	for i := len(historial) - 1; i >= 0 && i >= len(historial)-8; i-- {
+		c := historial[i]
+		if c == nil || c.Role != "model" {
+			continue
+		}
+		for _, p := range c.Parts {
+			if p == nil || !strings.Contains(p.Text, BotonNoGuardar) {
+				continue
+			}
+			return strings.Contains(p.Text, "guarde esta ubicación")
+		}
+	}
+	return false
+}
+

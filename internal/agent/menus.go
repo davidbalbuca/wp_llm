@@ -46,6 +46,15 @@ func (a *Agent) ResponderMenuEspera(from, texto string) (string, bool) {
 		return "", false
 	}
 	respuesta := normalizarRespuesta(texto)
+	// Lo mismo con "¿Quieres que guarde esta ubicación?" (08/12): su botón "No, gracias" (o un "no")
+	// es para ESE menú, que resuelve ResponderGuardarUbicacion. Este va antes en el webhook y, sin
+	// esto, el "No, gracias" CANCELABA la búsqueda de repartidor: el 01/12 y el 05/12 dos clientes
+	// perdieron su pedido por no querer guardar la dirección. Un "Cancelar" explícito sí cancela.
+	if _, hayGuardar := a.store.GetPendingGuardarUbicacion(from); hayGuardar &&
+		(respuesta == normalizarRespuesta(BotonNoGuardar) || respuestasNegativas[respuesta]) &&
+		!pideCancelarPedido(texto) {
+		return "", false
+	}
 
 	switch {
 	case respuesta == "esperar" || respuesta == "seguir buscando" || respuestasAfirmativas[respuesta]:
