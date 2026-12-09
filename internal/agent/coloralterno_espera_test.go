@@ -79,7 +79,7 @@ func TestEsperaOfreceElColorEquivalenteCuandoAparece(t *testing.T) {
 	b := nuevoBackendDeAlternativas(t, blancoConConductor)
 	ag, store, menus := agenteEsperandoAmarillo(t, b, from)
 
-	ag.revisarColorAlternoEnEspera(from, -2.857, -78.912, time.Now())
+	ag.revisarColorAlternoEnEspera(from, "jwt", -2.857, -78.912, time.Now())
 
 	if len(*menus) != 1 {
 		t.Fatalf("se esperaba UNA oferta de cambio, salieron %d", len(*menus))
@@ -102,9 +102,9 @@ func TestEsperaOfreceUnaSolaVez(t *testing.T) {
 	ag, store, menus := agenteEsperandoAmarillo(t, b, from)
 
 	ahora := time.Now()
-	ag.revisarColorAlternoEnEspera(from, -2.857, -78.912, ahora)
+	ag.revisarColorAlternoEnEspera(from, "jwt", -2.857, -78.912, ahora)
 	store.ClearPendingColorSwap(from) // contestó que no
-	ag.revisarColorAlternoEnEspera(from, -2.857, -78.912, ahora.Add(5*time.Minute))
+	ag.revisarColorAlternoEnEspera(from, "jwt", -2.857, -78.912, ahora.Add(5*time.Minute))
 
 	if len(*menus) != 1 {
 		t.Errorf("se le insistió con el cambio de color: %d ofertas", len(*menus))
@@ -117,8 +117,8 @@ func TestEsperaSinAlternativaNoMolesta(t *testing.T) {
 	ag, store, menus := agenteEsperandoAmarillo(t, b, from)
 
 	ahora := time.Now()
-	ag.revisarColorAlternoEnEspera(from, -2.857, -78.912, ahora)
-	ag.revisarColorAlternoEnEspera(from, -2.857, -78.912, ahora.Add(5*time.Second))
+	ag.revisarColorAlternoEnEspera(from, "jwt", -2.857, -78.912, ahora)
+	ag.revisarColorAlternoEnEspera(from, "jwt", -2.857, -78.912, ahora.Add(5*time.Second))
 	if len(*menus) != 0 {
 		t.Errorf("sin alternativas no debía salir nada: %v", *menus)
 	}
@@ -126,7 +126,7 @@ func TestEsperaSinAlternativaNoMolesta(t *testing.T) {
 		t.Errorf("a los 5 s ya volvió a preguntar (%d consultas): debía esperar %s", consultas, chequeoColorAlterno)
 	}
 	// Pasado el intervalo sí vuelve a mirar: el conductor puede conectarse en cualquier momento.
-	ag.revisarColorAlternoEnEspera(from, -2.857, -78.912, ahora.Add(chequeoColorAlterno+time.Second))
+	ag.revisarColorAlternoEnEspera(from, "jwt", -2.857, -78.912, ahora.Add(chequeoColorAlterno+time.Second))
 	if consultas, _ := b.contar(); consultas != 2 {
 		t.Errorf("pasado el intervalo no volvió a consultar (%d consultas)", consultas)
 	}
@@ -143,7 +143,7 @@ func TestEsperaNoEnciamaElMenuDeEsperar(t *testing.T) {
 	w.EsperandoRespuesta = true // tiene sin contestar el "¿quieres seguir esperando?"
 	store.SetPendingWait(from, w)
 
-	ag.revisarColorAlternoEnEspera(from, -2.857, -78.912, time.Now())
+	ag.revisarColorAlternoEnEspera(from, "jwt", -2.857, -78.912, time.Now())
 	if len(*menus) != 0 {
 		t.Errorf("se le mandó la oferta encima de otro menú sin contestar: %v", *menus)
 	}
@@ -157,7 +157,7 @@ func TestEsperaPedidoDeDosColoresNoSeOfrece(t *testing.T) {
 	w.Items = []conversation.PendingWaitItem{{IDColor: 1, Cantidad: 1}, {IDColor: 2, Cantidad: 1}}
 	store.SetPendingWait(from, w)
 
-	ag.revisarColorAlternoEnEspera(from, -2.857, -78.912, time.Now())
+	ag.revisarColorAlternoEnEspera(from, "jwt", -2.857, -78.912, time.Now())
 	if len(*menus) != 0 {
 		t.Errorf("a un pedido de dos colores se le ofreció cambiar uno: %v", *menus)
 	}
@@ -168,7 +168,7 @@ func TestEsperaNoAlCambioSigueEsperando(t *testing.T) {
 	const from = "593998015682"
 	b := nuevoBackendDeAlternativas(t, blancoConConductor)
 	ag, store, _ := agenteEsperandoAmarillo(t, b, from)
-	ag.revisarColorAlternoEnEspera(from, -2.857, -78.912, time.Now())
+	ag.revisarColorAlternoEnEspera(from, "jwt", -2.857, -78.912, time.Now())
 
 	reply, manejado := ag.ResponderCambioColor(from, BotonSeguirEsperando)
 	if !manejado {
@@ -190,7 +190,7 @@ func TestEsperaSiAlCambioCierraLaBusquedaOriginal(t *testing.T) {
 	const from = "593998015683"
 	b := nuevoBackendDeAlternativas(t, blancoConConductor)
 	ag, store, _ := agenteEsperandoAmarillo(t, b, from)
-	ag.revisarColorAlternoEnEspera(from, -2.857, -78.912, time.Now())
+	ag.revisarColorAlternoEnEspera(from, "jwt", -2.857, -78.912, time.Now())
 
 	if _, manejado := ag.ResponderCambioColor(from, "Sí, blanco"); !manejado {
 		t.Fatal("\"Sí, blanco\" no se resolvió en código")

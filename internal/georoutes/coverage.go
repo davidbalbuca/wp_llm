@@ -58,35 +58,56 @@ func (c *Client) CheckCoverage(latitude, longitude float64, telefono string) (Re
 }
 
 // AlternativaColor es un color equivalente al pedido que SÍ tiene conductor con stock.
+// Minutos es lo que se le dice al cliente (con el margen de siempre); nil si el OSRM no respondió.
 type AlternativaColor struct {
 	IDColor     int    `json:"idcolor"`
 	Color       string `json:"color"`
 	Conductores int    `json:"conductores"`
+	Minutos     *int   `json:"minutos,omitempty"`
+	// Solo en MasRapido: en cuánto llegaría el primero del color que pidió.
+	MinutosTuColor *int `json:"minutos_tu_color,omitempty"`
 }
 
-type respuestaAlternativas struct {
-	Alternativas []AlternativaColor `json:"alternativas"`
+// Alternativas es la respuesta completa de checkColorAlternatives. Son DOS preguntas distintas y
+// nunca vienen las dos a la vez:
+//   - Lista ("alternativas"): NADIE puede llevar su color; estos equivalentes sí.
+//   - MasRapido ("mas_rapido"): SÍ hay de su color, pero ninguno lo tomó y uno equivalente se lo
+//     puede llevar (09/12: el bot solo leía la lista, así que bastaba que existiera un repartidor
+//     de su color -aunque no contestara- para que nunca se le ofreciera el blanco que estaba cerca).
+type Alternativas struct {
+	Lista     []AlternativaColor `json:"alternativas"`
+	MasRapido *AlternativaColor  `json:"mas_rapido"`
 }
 
-// CheckColorAlternatives consulta, tras un pedido sin conductor, si algún color equivalente SÍ
-// tiene conductor (POST /checkColorAlternatives/). Usa la misma función de las 5 compuertas, así
-// que una alternativa devuelta es real: conductor activo, en zona, con producto y stock.
-func (c *Client) CheckColorAlternatives(latitude, longitude float64, idproducto, idcolor, cantidad int) ([]AlternativaColor, error) {
+// AlternativasDeColor consulta POST /checkColorAlternatives/. Con el jwt del cliente el backend
+// sabe cuál es su búsqueda: quién ya la rechazó y si ya pasaron los anillos sin que nadie la tome
+// (entonces ofrece el equivalente aunque el de su color esté más cerca). Sin jwt contesta como si
+// el pedido recién empezara.
+func (c *Client) AlternativasDeColor(jwt string, latitude, longitude float64, idproducto, idcolor, cantidad int) (Alternativas, error) {
+	var data Alternativas
 	res, err := c.post("/checkColorAlternatives/", map[string]any{
 		"latitude":   latitude,
 		"longitude":  longitude,
 		"idproducto": idproducto,
 		"idcolor":    idcolor,
 		"cantidad":   cantidad,
-	}, "")
+	}, jwt)
 	if err != nil {
-		return nil, err
+		return data, err
 	}
-	var data respuestaAlternativas
 	if err := json.Unmarshal(res, &data); err != nil {
-		return nil, fmt.Errorf("respuesta de alternativas no válida del backend: %w", err)
+		return data, fmt.Errorf("respuesta de alternativas no válida del backend: %w", err)
 	}
-	return data.Alternativas, nil
+	return data, nil
+}
+
+// CheckColorAlternatives consulta, tras un pedido sin conductor, si algún color equivalente SÍ
+// tiene conductor (POST /checkColorAlternatives/). Usa la misma función de las 5 compuertas, así
+// que una alternativa devuelta es real: conductor activo, en zona, con producto y stock.
+// Solo la lista "nadie tiene tu color" y sin jwt: es la pregunta ANTES de registrar el pedido.
+func (c *Client) CheckColorAlternatives(latitude, longitude float64, idproducto, idcolor, cantidad int) ([]AlternativaColor, error) {
+	data, err := c.AlternativasDeColor("", latitude, longitude, idproducto, idcolor, cantidad)
+	return data.Lista, err
 }
 
 // Equivalencias son los cambios de color que el negocio acepta, por NOMBRE. PorColor va en
