@@ -78,7 +78,7 @@ const chequeoColorAlterno = 30 * time.Second
 // cerca; a las 09:32 se conecto Juan Fajardo a 1,4 km con blanco (equivalente) y el bot siguio
 // esperando un amarillo que no llegaba. Se ofrece UNA vez por espera, de un solo color, y nunca
 // encima de otro menu que el cliente no haya contestado.
-func (a *Agent) revisarColorAlternoEnEspera(from string, lat, lng float64, ahora time.Time) {
+func (a *Agent) revisarColorAlternoEnEspera(from, jwt string, lat, lng float64, ahora time.Time) {
 	w, ok := a.store.GetPendingWait(from)
 	if !ok || w.ColorAlternoOfrecido || len(w.Items) > 1 || w.IDProducto == 0 || w.IDColor == 0 {
 		return
@@ -92,34 +92,82 @@ func (a *Agent) revisarColorAlternoEnEspera(from string, lat, lng float64, ahora
 	if w.ChequeoColorAt > 0 && ahora.Sub(time.Unix(w.ChequeoColorAt, 0)) < chequeoColorAlterno {
 		return
 	}
+	a.ofrecerColorEquivalenteEnEspera(from, jwt, lat, lng, ahora, 0)
+}
+
+// ofrecerColorAlVencerLaBusqueda (09/12): venció la búsqueda inicial sin nadie (SIN_CONDUCTOR) y,
+// ANTES de preguntarle si quiere esperar, se mira si hay un repartidor con un color equivalente.
+// Antes en ese momento solo se ofrecía el color del camión de respaldo, y la revisión de la espera
+// se callaba porque el cliente tenía el menú de esperar sin contestar: Alonso (búsqueda 1065) pidió
+// amarillo, tenía un blanco a 6 min y solo le llegó "¿deseas esperar?"; una persona del equipo
+// tuvo que escribirle a mano para ofrecerle el blanco. Devuelve true si la oferta está en pie
+// (salió ahora o ya estaba sin contestar): entonces no se le manda encima el menú de esperar.
+func (a *Agent) ofrecerColorAlVencerLaBusqueda(from, jwt string, idBusqueda int, lat, lng float64) bool {
+	if sw, hay := a.store.GetPendingColorSwap(from); hay {
+		if sw.Respaldo || sw.IDPedido > 0 {
+			return false
+		}
+		// Se le ofreció mientras buscaba y no contestó: ahora la búsqueda espera su decisión, así
+		// que su "no, espero el mío" tiene que aceptar la espera. No se le encima el menú de esperar.
+		if !sw.SinConductor {
+			sw.SinConductor = true
+			a.store.SetPendingColorSwap(from, sw)
+		}
+		return true
+	}
+	w, ok := a.store.GetPendingWait(from)
+	if !ok || w.ColorAlternoOfrecido || w.EsperandoRespuesta || len(w.Items) > 1 || w.IDProducto == 0 || w.IDColor == 0 {
+		return false
+	}
+	return a.ofrecerColorEquivalenteEnEspera(from, jwt, lat, lng, time.Now(), idBusqueda)
+}
+
+// ofrecerColorEquivalenteEnEspera pregunta al backend (con el jwt del cliente) y, si hay un color
+// equivalente, se lo ofrece. idBusquedaSinConductor > 0: la búsqueda está esperando que el cliente
+// diga si espera, así que su "no, espero el mío" tiene que aceptar la espera en el backend.
+func (a *Agent) ofrecerColorEquivalenteEnEspera(from, jwt string, lat, lng float64, ahora time.Time, idBusquedaSinConductor int) bool {
+	w, ok := a.store.GetPendingWait(from)
+	if !ok {
+		return false
+	}
 	w.ChequeoColorAt = ahora.Unix()
 	a.store.SetPendingWait(from, w)
 
-	alternativas, err := a.gr.CheckColorAlternatives(lat, lng, w.IDProducto, w.IDColor, w.Cantidad)
+	res, err := a.gr.AlternativasDeColor(jwt, lat, lng, w.IDProducto, w.IDColor, w.Cantidad)
 	if err != nil {
 		log.Printf("[color-alterno] %s: no se pudieron consultar alternativas durante la espera (%v)", from, err)
-		return
+		return false
 	}
-	if len(alternativas) == 0 {
-		return
-	}
-	alt := alternativas[0]
 	original := w.ColorNombre
 	if original == "" {
 		original = "que pediste"
 	}
-	cuerpo := fmt.Sprintf("Sigo buscando tu cilindro %s 🔎. Ahora sí tengo %s cerca, que es el "+
-		"mismo gas. ¿Te lo envío en %s?", original, alt.Color, alt.Color)
+	var alt georoutes.AlternativaColor
+	var cuerpo string
+	switch {
+	case len(res.Lista) > 0:
+		alt = res.Lista[0]
+		cuerpo = fmt.Sprintf("Sigo buscando tu cilindro %s 🔎. Ahora sí tengo %s cerca, que es el "+
+			"mismo gas. ¿Te lo envío en %s?", original, alt.Color, alt.Color)
+	case res.MasRapido != nil && res.MasRapido.IDColor > 0:
+		alt = *res.MasRapido
+		cuerpo = TextoColorMasRapido(original, alt)
+	default:
+		return false
+	}
 	opciones := []string{botonSiAlterno(alt.Color), BotonSeguirEsperando}
 	if err := a.mandarMenu(from, cuerpo, opciones); err != nil {
 		log.Printf("[color-alterno] %s: la oferta durante la espera no salió (%v)", from, err)
-		return // no se marca: en el proximo chequeo se vuelve a intentar
+		return false // no se marca: en el proximo chequeo se vuelve a intentar
 	}
 	a.store.SetPendingColorSwap(from, conversation.PendingColorSwap{
-		ColorOriginal: w.ColorNombre,
-		ColorAlterno:  alt.Color,
-		Cantidad:      w.Cantidad,
-		DuranteEspera: true,
+		ColorOriginal:  w.ColorNombre,
+		ColorAlterno:   alt.Color,
+		Cantidad:       w.Cantidad,
+		DuranteEspera:  true,
+		SinConductor:   idBusquedaSinConductor > 0,
+		IDColorAlterno: alt.IDColor,
+		IDBusqueda:     w.IDBusqueda,
 	})
 	if actual, sigue := a.store.GetPendingWait(from); sigue {
 		actual.ColorAlternoOfrecido = true
@@ -128,8 +176,22 @@ func (a *Agent) revisarColorAlternoEnEspera(from string, lat, lng float64, ahora
 	texto := cuerpo + " [" + strings.Join(opciones, " / ") + "]"
 	a.store.LogMessage(from, "system", texto)
 	a.store.AppendModel(from, texto)
-	log.Printf("[color-alterno] %s: durante la espera (busqueda %d) apareció %s con %d conductores; se ofrece",
-		from, w.IDBusqueda, alt.Color, alt.Conductores)
+	log.Printf("[color-alterno] %s: durante la espera (busqueda %d) se ofrece %s (%d conductores, sin conductor=%v)",
+		from, w.IDBusqueda, alt.Color, alt.Conductores, idBusquedaSinConductor > 0)
+	return true
+}
+
+// TextoColorMasRapido: hay repartidores de su color pero ninguno lo tomó, y uno con un color
+// equivalente se lo puede llevar. Natural y corto, sin prometerle el tiempo de alguien que no
+// contesta.
+func TextoColorMasRapido(original string, alt georoutes.AlternativaColor) string {
+	llega := "cerca"
+	if alt.Minutos != nil && *alt.Minutos > 0 {
+		llega = fmt.Sprintf("que llega en unos %d min", *alt.Minutos)
+	}
+	return fmt.Sprintf("Todavía ningún repartidor con cilindro %s tomó tu pedido 😕. Tengo uno con %s %s "+
+		"(es el mismo gas y el mismo precio). ¿Te lo envío en %s?",
+		strings.ToUpper(original), strings.ToUpper(alt.Color), llega, strings.ToLower(alt.Color))
 }
 
 func botonSiAlterno(color string) string {
@@ -182,6 +244,11 @@ func (a *Agent) ResponderCambioColor(from, texto string) (string, bool) {
 		respuesta == normalizarRespuesta(BotonNoCambioColor) || respuestasNegativas[respuesta]):
 		// Durante la espera, "no" es "sigo esperando el mio": la busqueda sigue abierta.
 		a.store.ClearPendingColorSwap(from)
+		if sw.SinConductor {
+			// La búsqueda venció y está esperando que el cliente diga si espera: "espero el mío"
+			// es SÍ esperar (si no, se cerraría sola al no contestar).
+			a.seguirEsperandoElSuyo(from, sw)
+		}
 		log.Printf("[color-alterno] %s no quiso el cambio a %s; sigue esperando su %s", from,
 			sw.ColorAlterno, sw.ColorOriginal)
 		return fmt.Sprintf("Perfecto 👍 Sigo buscando un repartidor con tu cilindro %s y te aviso "+

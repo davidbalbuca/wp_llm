@@ -134,7 +134,9 @@ func (a *Agent) esperaBackend(from string, w conversation.PendingWait) {
 			// si quiere esperar: ya se buscó de verdad, y el número que se le dice (lo que dura la
 			// espera) sale del backend, no del bot.
 			// Si el camión de respaldo lleva un color equivalente, se le ofrece ESO primero.
-			if !a.ofrecerColorDelRespaldo(from, idBusqueda, estado.AlternativaRespaldo) {
+			// Si no, si hay un repartidor con un color equivalente (09/12), se le ofrece ese.
+			if !a.ofrecerColorDelRespaldo(from, idBusqueda, estado.AlternativaRespaldo) &&
+				!a.ofrecerColorAlVencerLaBusqueda(from, tokens.Access, idBusqueda, loc.Latitude, loc.Longitude) {
 				a.ofrecerEsperaAlCliente(from, estado)
 			}
 		case georoutes.BusquedaNoAsignado:
@@ -148,7 +150,7 @@ func (a *Agent) esperaBackend(from string, w conversation.PendingWait) {
 		}
 
 		// Sigue esperando: ¿aparecio, mientras, un conductor con un color equivalente?
-		a.revisarColorAlternoEnEspera(from, loc.Latitude, loc.Longitude, time.Now())
+		a.revisarColorAlternoEnEspera(from, tokens.Access, loc.Latitude, loc.Longitude, time.Now())
 
 		if time.Now().After(limite) {
 			log.Printf("[busqueda] %s se alcanzo el tope del bot para la busqueda %d", from, idBusqueda)

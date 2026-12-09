@@ -394,6 +394,9 @@ type PendingColorSwap struct {
 	Respaldo       bool `json:"respaldo,omitempty"`
 	IDColorAlterno int  `json:"id_color_alterno,omitempty"`
 	IDBusqueda     int  `json:"id_busqueda,omitempty"`
+	// SinConductor (09/12): la oferta salió cuando venció la búsqueda inicial (SIN_CONDUCTOR), en
+	// lugar del "¿deseas esperar?". Su "no, espero el mío" acepta la espera en el backend.
+	SinConductor bool `json:"sin_conductor,omitempty"`
 	// IDPedido (18/10, backend core/georoutes/color_alterno.py): la oferta es para un pedido que YA
 	// EXISTE y se quedó sin otro repartidor de su color. "Sí" le pide al backend que cambie ESE
 	// pedido a IDColorAlterno (pedidoCambioColor); "no" es "sigo esperando el mío" y no se toca
