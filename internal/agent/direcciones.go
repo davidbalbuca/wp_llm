@@ -102,13 +102,25 @@ func (a *Agent) ResponderDireccionGuardada(from, texto string) (string, bool) {
 			"repartidor más cercano llega directo a ti.", true
 	}
 
-	dirs := a.direccionesConNombre(from)
-	if len(dirs) == 0 {
-		return "", false
-	}
-	d, ok := aliasEnTexto(dirs, texto)
+	// Contesta a "¿a cuál de tus Casa?" (casasrepetidas.go).
+	d, ok := a.casaElegida(from, texto)
 	if !ok {
-		return "", false
+		dirs := a.direccionesConNombre(from)
+		if len(dirs) == 0 {
+			return "", false
+		}
+		d, ok = aliasEnTexto(dirs, texto)
+		if !ok {
+			return "", false
+		}
+		// Dos "Casa" en sitios distintos: no se elige por él (William, 14/12, el gas fue dos veces a la que no era).
+		if mismas := homonimas(dirs, d.Alias); enSitiosDistintos(mismas) {
+			a.store.AppendUser(from, texto)
+			if a.preguntarCualCasa(from, mismas) {
+				return "", true
+			}
+			return "", false
+		}
 	}
 
 	log.Printf("[dir-guardada] %s eligió %q; se registra el pedido a esa dirección", from, d.Alias)
@@ -135,6 +147,7 @@ func (a *Agent) ResponderDireccionGuardada(from, texto string) (string, bool) {
 	if t.ultimoPedido.ok {
 		respuesta = fmt.Sprintf("📍 Va a %s. ", d.Alias) + respuesta
 	}
+	respuesta = a.conAvisoDeCasas(from, respuesta)
 	a.store.AppendModel(from, respuesta)
 	return respuesta, true
 }
