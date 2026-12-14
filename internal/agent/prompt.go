@@ -88,9 +88,15 @@ func (a *Agent) construirSistema(from string) (fijo, volatil string) {
 	// Solo se consulta si hara falta: con ubicacion fresca no se molesta al backend.
 	if !a.ubicacionEsDeAhora(from) {
 		if dirs := a.direccionesConNombre(from); len(dirs) > 0 {
+			// Una vez cada nombre: con dos "Casa" el menú tendría dos botones iguales; al tocarlo, el código pregunta
+			// a cuál (casasrepetidas.go).
 			nombres := make([]string, 0, len(dirs))
+			vistos := map[string]bool{}
 			for _, d := range dirs {
-				nombres = append(nombres, d.Alias)
+				if n := normalizar(d.Alias); !vistos[n] {
+					vistos[n] = true
+					nombres = append(nombres, d.Alias)
+				}
 			}
 			fmt.Fprintf(&b, "\n\nDIRECCIONES GUARDADAS DEL CLIENTE: %s. Cuando necesites la "+
 				"ubicación para un pedido, NO pidas solo el pin: usa mostrar_menu con estas "+

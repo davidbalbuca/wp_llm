@@ -108,12 +108,21 @@ func (c *Client) postAdmin(path string, payload any, bearer string) (json.RawMes
 // postURL es el núcleo compartido: POST JSON a una URL absoluta, con bearer opcional, devolviendo
 // el "resultado" o un error con el "mensaje" del backend (en español).
 func (c *Client) postURL(fullURL string, payload any, bearer string) (json.RawMessage, error) {
+	return c.enviarJSON(http.MethodPost, fullURL, payload, bearer)
+}
+
+// patch es post con PATCH: algunos endpoints de la app lo usan (deleteDirectionClient).
+func (c *Client) patch(path string, payload any, bearer string) (json.RawMessage, error) {
+	return c.enviarJSON(http.MethodPatch, c.baseURL+path, payload, bearer)
+}
+
+func (c *Client) enviarJSON(metodo, fullURL string, payload any, bearer string) (json.RawMessage, error) {
 	body, err := json.Marshal(payload)
 	if err != nil {
 		return nil, err
 	}
 
-	req, err := http.NewRequest(http.MethodPost, fullURL, bytes.NewReader(body))
+	req, err := http.NewRequest(metodo, fullURL, bytes.NewReader(body))
 	if err != nil {
 		return nil, err
 	}

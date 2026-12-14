@@ -112,6 +112,11 @@ type Agent struct {
 	// reloj da la hora en Ecuador; nil = time.Now(). Existe para probar lo que depende de si
 	// estamos en horario (el saludo de noche) sin esperar a que anochezca.
 	reloj func() time.Time
+	// avisosDeCasas: teléfono -> aviso pendiente de que se ordenaron sus direcciones repetidas ("tenías dos
+	// Casa..."), que se antepone al próximo mensaje. eligiendoCasa: teléfono -> la pregunta "¿a cuál de tus Casa?"
+	// esperando respuesta. Ver casasrepetidas.go.
+	avisosDeCasas sync.Map
+	eligiendoCasa sync.Map
 }
 
 // ahora es la hora en Ecuador (o la del reloj de la prueba).
@@ -141,6 +146,8 @@ func (a *Agent) mandarMenu(from, cuerpo string, opciones []string) error {
 	// de la cobertura para que el orden sea "quién somos → tu zona → la pregunta".
 	// Ver bienvenidaunida.go.
 	cuerpo = a.conBienvenida(from, cuerpo)
+	// Y el aviso de sus "Casa" repetidas, por lo mismo: si el turno acaba en menú, el texto no sale.
+	cuerpo = a.conAvisoDeCasas(from, cuerpo)
 	if a.enviarMenu != nil {
 		return a.enviarMenu(from, cuerpo, opciones)
 	}
@@ -652,6 +659,12 @@ func (a *Agent) HandleMessage(ctx context.Context, from, text string) (Resultado
 	// se lo confirmaran y el bot pasó directo al menú de colores sin decirle que sí. Ver
 	// cobertura.go: el nombre del sector lo pone el backend, no el modelo.
 	reply = a.revisarCoberturaConfirmada(from, reply)
+
+	// Si en este turno se ordenaron sus direcciones repetidas (dos "Casa"), se le dice a cuál va y qué se quitó.
+	// En código: es el destino de su gas, no se le puede dejar al modelo. Ver casasrepetidas.go.
+	if strings.TrimSpace(reply) != "" {
+		reply = a.conAvisoDeCasas(from, reply)
+	}
 
 	// Y que no le pida el pin a quien acaba de mandarlo. El 15/09, con tres ubicaciones seguidas,
 	// le contestó "compárteme tu ubicación" a una que ya tenía guardada: el pin no se perdió, el

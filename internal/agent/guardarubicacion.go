@@ -145,12 +145,20 @@ func (a *Agent) guardarUbicacionComo(from, nombre string, pend conversation.Pend
 	}
 
 	log.Printf("[guardar-ubic] %s guardó su ubicación como %q", from, nombre)
+	// ¿Ya tenía otra con ESE nombre en otro sitio? La nueva la reemplaza: dos "Casa" mandaron el gas de William a
+	// la que no era (14/12). Ver casasrepetidas.go.
+	reemplazadas := a.reemplazarHomonimas(from, account.JWT, nombre, pend.Latitude, pend.Longitude)
 	// El nombre entra en el último pedido si es la MISMA ubicación, para que "repetir" pueda
 	// decir "a Casa" desde ya y no a partir del pedido siguiente.
 	if last, hayLast := a.store.GetLastOrder(from); hayLast &&
 		mismaUbicacion(last.Latitude, last.Longitude, pend.Latitude, pend.Longitude) {
 		last.Alias = nombre
 		a.store.SetLastOrder(from, last)
+	}
+	if len(reemplazadas) > 0 {
+		return fmt.Sprintf("¡Listo! La guardé como %s 🏠 Ya tenías otra %s (%s): la reemplacé por esta para que tu "+
+			"gas no vaya a la que no es. La próxima vez solo dime que te lo envíe ahí.", nombre, nombre,
+			calleParaElCliente(reemplazadas[0])), true
 	}
 	return fmt.Sprintf("¡Listo! La guardé como %s 🏠 La próxima vez solo dime que te lo envíe "+
 		"ahí y no tendrás que compartir tu ubicación de nuevo.", nombre), true

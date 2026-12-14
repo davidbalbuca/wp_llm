@@ -278,6 +278,15 @@ func (c *Client) GetDirections(jwt string) ([]SavedDirection, error) {
 	return dirs, nil
 }
 
+// DeleteDirection borra (el backend la desactiva, no la elimina) una dirección del cliente, por el MISMO
+// endpoint que la app móvil (PATCH /deleteDirectionClient/). Lo usa el bot para quitar una dirección
+// REPETIDA ("Casa" dos veces en sitios distintos, 14/12): con dos del mismo nombre el pedido terminó en la
+// que no era.
+func (c *Client) DeleteDirection(jwt string, id int) error {
+	_, err := c.patch("/deleteDirectionClient/", map[string]any{"id": id}, jwt)
+	return err
+}
+
 // CreateDirection guarda una ubicación del cliente con su alias ("Casa") en el MISMO sitio que
 // la app móvil (POST /createDirectionClient/).
 //

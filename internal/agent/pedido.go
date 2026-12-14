@@ -932,6 +932,7 @@ func (a *Agent) destinoDelPedido(from, jwt string, lat, lng float64) (alias, dir
 		log.Printf("[destino] %s: no se pudieron leer las direcciones (%v)", from, err)
 		return "", ""
 	}
+	var usada georoutes.SavedDirection
 	for _, d := range dirs {
 		if !mismaUbicacion(d.Latitude, d.Longitude, lat, lng) {
 			continue
@@ -946,6 +947,7 @@ func (a *Agent) destinoDelPedido(from, jwt string, lat, lng float64) (alias, dir
 		// eligió: no se le puede decir "te lo envío a WhatsApp".
 		if !strings.EqualFold(d.Alias, aliasInternoWhatsApp) {
 			alias = strings.TrimSpace(d.Alias)
+			usada = d
 		}
 		// Con nombre puesto por el cliente ya no hay nada mejor que buscar.
 		if alias != "" {
@@ -954,6 +956,11 @@ func (a *Agent) destinoDelPedido(from, jwt string, lat, lng float64) (alias, dir
 	}
 	if direccion != "" {
 		a.store.SetDireccionTexto(from, direccion)
+	}
+	// ¿Tiene OTRA dirección con este mismo nombre en otro sitio? (William, 14/12: dos "Casa"). El gas va a esta, la
+	// que coincide con su ubicación; la otra se quita y se le cuenta. Ver casasrepetidas.go.
+	if alias != "" {
+		a.quitarHomonimas(from, jwt, dirs, usada)
 	}
 	return alias, direccion
 }
