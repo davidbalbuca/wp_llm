@@ -400,6 +400,13 @@ func New(ctx context.Context, cfg config.Config, store conversation.Store, catal
 func (a *Agent) HandleMessage(ctx context.Context, from, text string) (Resultado, error) {
 	t := &turno{}
 
+	// "El próximo pedido será amarillo" no es un pedido para ahora (15/12, ver recienentregado.go).
+	// Va antes de la ficha: si no, el color y la cantidad de esa frase quedan anotados como pedido.
+	if msg, ok := a.ResponderProximoPedido(from, text); ok {
+		log.Printf("[proximo-pedido] %s habló de su próximo pedido; no se abre ninguno", from)
+		return Resultado{Texto: msg}, nil
+	}
+
 	// Ficha del pedido: se anota lo que el cliente acaba de decir (color, cantidad, hora) ANTES
 	// de llamar al modelo, para que el prompt ya lo refleje y los candados no tengan que
 	// adivinarlo del historial (ver internal/agent/encurso.go).

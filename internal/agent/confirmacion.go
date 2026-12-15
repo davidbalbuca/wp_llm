@@ -24,6 +24,7 @@ import (
 	"fmt"
 	"log"
 	"strings"
+	"unicode"
 
 	"wp-llm-gas/internal/conversation"
 )
@@ -64,6 +65,29 @@ var respuestasNegativas = map[string]bool{
 	"no quiero": true, "mejor no": true, "cancelar": true, "cancela": true,
 	"cancelalo": true, "cancelado": true, "no por ahora": true, "no gracias 🙏": true,
 	"ya no lo necesito": true, "no lo necesito": true, "negativo": true,
+	// 15/12, Ana María: "No, ahora no 🙂‍↔️" con la búsqueda de repartidor abierta pasó al modelo,
+	// que siguió buscando. Con sinEmojis estas comparan también sin la carita.
+	"ahora no": true, "no ahora": true, "no ahora no": true, "por ahora no": true,
+	"todavia no": true, "no todavia": true, "no por el momento": true, "ahorita no": true,
+	"no ahorita": true, "no ahorita no": true,
+}
+
+// sinEmojis deja solo letras, números y espacios de un texto ya normalizado: "cancelar ❌" ->
+// "cancelar", "no ahora no 🙂‍↔️" -> "no ahora no". Para comparar contra listas cerradas sin que un
+// emoji al final las rompa (15/12: "Cancelar ❌" fue al modelo, que dijo que no había nada que cancelar).
+func sinEmojis(texto string) string {
+	var b strings.Builder
+	for _, r := range texto {
+		if unicode.IsLetter(r) || unicode.IsDigit(r) || unicode.IsSpace(r) {
+			b.WriteRune(r)
+		}
+	}
+	return strings.Join(strings.Fields(b.String()), " ")
+}
+
+// esNegativa dice si la respuesta (ya normalizada) es un "no", con o sin emojis.
+func esNegativa(respuesta string) bool {
+	return respuestasNegativas[respuesta] || respuestasNegativas[sinEmojis(respuesta)]
 }
 
 // normalizarRespuesta deja el mensaje comparable: minúsculas, sin tildes, sin signos y sin

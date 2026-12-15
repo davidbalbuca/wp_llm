@@ -51,7 +51,18 @@ func (a *Agent) construirSistema(from string) (fijo, volatil string) {
 	// Si tiene un pedido anterior, ofrécele repetir lo mismo: es más amigable que preguntarle todo
 	// desde cero. FUERA del bloque de la cédula (04/10): desde que el bot registra sin cédula, los
 	// clientes nuevos no la tienen, y quedaban sin esta oferta aunque ya nos hubieran comprado.
-	{
+	// RECIÉN ENTREGADO (15/12, ver recienentregado.go): a quien acaba de recibir su gas no se le
+	// ofrece otro. Ana María agradeció y el bot le ofreció "lo mismo de la última vez"; terminó con
+	// un pedido que no quería ofrecido a dos repartidores.
+	hace, recien := recienEntregado(from)
+	if recien {
+		fmt.Fprintf(&b, "\n\nPEDIDO RECIÉN ENTREGADO: el cliente RECIBIÓ su gas hace %d min. NO le ofrezcas otro "+
+			"pedido, ni repetir el último, ni le preguntes si quiere pedir: si agradece o comenta algo, agradécele "+
+			"y despídete. Si habla de su PRÓXIMO pedido (\"la próxima será amarillo\"), solo dile que queda "+
+			"anotado: NO es un pedido. Solo si pide gas de forma EXPLÍCITA y para AHORA, atiéndelo, y antes de "+
+			"registrar confírmale \"¿Te lo envío ahora?\" y espera su sí.", int(hace.Minutes()))
+	}
+	if !recien {
 		if last, ok := a.store.GetLastOrder(from); ok && last.Cantidad > 0 {
 			// Sin el destino: de eso habla el bloque de abajo, y repetirlo confunde al modelo.
 			resumen := describeItems(last.ItemsDelPedido())
