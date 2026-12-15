@@ -174,6 +174,18 @@ func (a *Agent) cancelarPedidoConMotivo(from string) (string, motivoCancelacion)
 		// camino es el peor desenlace: se queda sin poder cancelar por este canal.
 		id, hay := a.pedidoVigenteEnBackend(from, account)
 		if !hay {
+			// Sin pedido creado TODAVÍA, pero buscándole repartidor: eso es lo que quiere cancelar.
+			// 15/12, Ana María: "Cancelar ❌" llegó al modelo con la búsqueda 1243 abierta y ofrecida a
+			// dos repartidores; esta herramienta contestó "no hay pedido" y el modelo le dijo "tu
+			// pedido aún no se había registrado". Se cierra la búsqueda (sin ticket: lo canceló ella).
+			if _, hayEspera := a.store.GetPendingWait(from); hayEspera {
+				log.Printf("[cancelar] %s: sin pedido creado pero con búsqueda de repartidor abierta; se cierra", from)
+				a.cerrarEsperaYBusqueda(from, "el cliente pidió cancelar")
+				a.store.ClearPedidoEnCurso(from)
+				return "Se canceló la búsqueda de repartidor: el pedido NO sigue y no le llegará nada. " +
+						"Confírmale con amabilidad que su pedido quedó cancelado y que puede pedir cuando quiera.",
+					cancelacionHecha
+			}
 			return "El cliente no tiene un pedido activo para cancelar. No es un error técnico: aclárale con " +
 				"amabilidad que no hay un pedido en curso a su nombre, y ofrécele hacer uno nuevo cuando " +
 				"quiera.", cancelacionSinPedido

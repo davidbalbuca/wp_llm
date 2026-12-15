@@ -1462,6 +1462,8 @@ func notifyOrderFinished(cfg config.Config, store conversation.Store, pedidoID i
 	// hacer su SIGUIENTE pedido — que es justo el cliente que ya nos compró.
 	store.ClearActivePedido(phone)
 	agent.OlvidarColorDelPedido(store, phone, pedidoID)
+	// Recién entregado: por unas horas no se le ofrece otro pedido (15/12, ver agent/recienentregado.go).
+	agent.MarcarEntregado(phone)
 	store.SetPendingRating(phone, conversation.PendingRating{PedidoID: pedidoID, Conductor: conductor})
 
 	// La tarjeta del grupo llega a su último paso y se cierra: el mensaje queda con "Entregado ✅"

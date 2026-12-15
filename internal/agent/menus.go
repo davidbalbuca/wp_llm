@@ -18,6 +18,7 @@ import (
 	"strings"
 
 	"wp-llm-gas/internal/conversation"
+	"wp-llm-gas/internal/notify"
 )
 
 // Botones del menú de repetir pedido. Viven aquí (y no en el prompt) para que el interceptor
@@ -76,7 +77,7 @@ func (a *Agent) ResponderMenuEspera(from, texto string) (string, bool) {
 		a.store.AppendModel(from, respuesta)
 		return respuesta, true
 
-	case respuesta == "cancelar" || respuestasNegativas[respuesta]:
+	case respuesta == "cancelar" || esNegativa(respuesta) || pideCancelarPedido(texto):
 		return a.cancelarLaEspera(from, texto), true
 
 	case respuesta == "programar" || respuesta == "reprogramar" || respuesta == "programar entrega":
@@ -289,6 +290,13 @@ func (a *Agent) cancelarLaEspera(from, texto string) string {
 		a.store.AppendModel(from, msg)
 		return msg
 	}
+	// Todavía NO se le ofreció esperar (ronda 0): no está cancelando la ESPERA, está cancelando el
+	// PEDIDO. 15/12, Ana María: el bot le armó un pedido que no quería, dijo "No, ahora no" y
+	// "Cancelar" al minuto, y terminó en No asignados con el ticket #385 "Pedido sin conductor" para
+	// que el equipo la llamara a ofrecérselo. Se cierra la búsqueda sin ticket, como al programar.
+	if espera, hay := a.store.GetPendingWait(from); hay && espera.RondaEspera == 0 {
+		return a.cancelarBusquedaSinTicket(from, texto)
+	}
 	a.cancelarEspera(from) // deja el pedido como NO ASIGNADO y avisa al grupo
 	// EL MENSAJE DICE LO QUE DE VERDAD PASÓ. El 15/09 QA pulsó "Cancelar" y el bot contestó
 	// "Entendido 🙏" a secas: sonaba a cancelado, pero el pedido había quedado en la cola de
@@ -312,4 +320,20 @@ func (a *Agent) cancelarLaEspera(from, texto string) string {
 	a.store.AppendUser(from, texto)
 	a.store.AppendModel(from, respuesta)
 	return respuesta
+}
+
+// cancelarBusquedaSinTicket corta la búsqueda de repartidor de quien cancela su pedido antes de
+// que se le ofrezca esperar: se cierra en el backend (no queda en No asignados ni abre ticket) y se
+// le dice la verdad. Ver cancelarLaEspera.
+func (a *Agent) cancelarBusquedaSinTicket(from, texto string) string {
+	log.Printf("[cancelacion] %s canceló antes de que se le ofreciera esperar; se cierra la búsqueda sin ticket", from)
+	a.cerrarEsperaYBusqueda(from, "el cliente canceló su pedido")
+	a.cerrarCicloDeConversacion(from, "el cliente canceló su pedido mientras se buscaba repartidor")
+	QuitarPorConfirmar(from)
+	notify.Default.CerrarTarjeta(from, a.nombreDe(from), true)
+	msg := "Listo, cancelé tu pedido 🙏 y ya no te busco repartidor: no te llegará nada. Cuando necesites " +
+		"tu gas, aquí estoy 😊"
+	a.store.AppendUser(from, texto)
+	a.store.AppendModel(from, msg)
+	return msg
 }

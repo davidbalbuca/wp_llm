@@ -413,10 +413,15 @@ func textoDeDias(dias map[int]bool) string {
 		}
 		ultimo = i
 	}
-	if seguidos && len(nombres) > 1 {
+	if seguidos && len(nombres) > 2 {
 		return diasEnEspanol[primero] + " a " + diasEnEspanol[ultimo]
 	}
-	return strings.Join(nombres, ", ")
+	// Dos días, o con huecos: "martes y miércoles", "lunes, miércoles y viernes". Antes salía
+	// "martes a miércoles" y "lunes, viernes" (15/12, al cliente que canceló).
+	if len(nombres) == 1 {
+		return nombres[0]
+	}
+	return strings.Join(nombres[:len(nombres)-1], ", ") + " y " + nombres[len(nombres)-1]
 }
 
 // cierreMasTarde es la hora de cierre más tardía de la semana ("HH:MM"), del backend.
@@ -459,7 +464,12 @@ func (a *Agent) textoHorario() string {
 		desde, hasta := a.horarioDeHoy(ahora)
 		return "de " + desde + " a " + hasta
 	}
-	return strings.Join(partes, " y ")
+	// Dos horarios se unen con "y"; con más, cada grupo de días ya puede llevar su propio "y"
+	// ("lunes y viernes de 06:30 a 20:00"), así que se separan con punto y coma para que se lea.
+	if len(partes) <= 2 {
+		return strings.Join(partes, " y ")
+	}
+	return strings.Join(partes, "; ")
 }
 
 func contiene(lista []string, x string) bool {

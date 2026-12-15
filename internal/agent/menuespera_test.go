@@ -29,6 +29,7 @@ func agenteConEspera(t *testing.T, from string) (*Agent, conversation.Store) {
 	// El cliente está esperando repartidor: es la precondición del menú.
 	store.SetPendingWait(from, conversation.PendingWait{
 		IDProducto: 1, IDColor: 10, Cantidad: 2, IDTipoPago: 1,
+		RondaEspera: 1, // ya se le ofreció esperar: es cuando aparece el menú
 	})
 	return ag, store
 }

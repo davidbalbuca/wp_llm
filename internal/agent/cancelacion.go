@@ -43,7 +43,8 @@ func pideCancelarPedido(texto string) bool {
 	if strings.ContainsAny(texto, "?¿") {
 		return false
 	}
-	normalizado := normalizarRespuesta(texto)
+	// Sin emojis: "Cancelar ❌" es "cancelar" (15/12, Ana María).
+	normalizado := sinEmojis(normalizarRespuesta(texto))
 
 	// La PROGRAMACIÓN tiene su propia herramienta (cancelar_programacion): si el cliente nombra
 	// la entrega agendada, esto no es lo suyo y va al modelo.

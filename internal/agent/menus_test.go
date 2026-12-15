@@ -21,6 +21,9 @@ func agentConEspera(store conversation.Store, from string) *Agent {
 		IDCategoria: 1, IDProducto: 7, IDColor: 3, Cantidad: 2, IDTipoPago: 1,
 		ProductoNombre: "GAS 15KG", ColorNombre: "Blanco",
 		Identificacion: "0104816269", Nombres: "María Elena",
+		// Ya se le ofreció esperar: es cuando aparece el menú (con ronda 0 "Cancelar" cancela el
+		// pedido entero, ver cancelarBusquedaSinTicket).
+		RondaEspera: 1,
 	})
 	ag := agentDePrueba(nil, store)
 	ag.cfg = config.Config{BotHorarioInicio: "07:00", BotHorarioFin: "19:00"}
