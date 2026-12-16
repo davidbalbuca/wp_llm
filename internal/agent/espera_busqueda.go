@@ -354,7 +354,9 @@ func (a *Agent) avisarRepartidorAsignado(from string, w conversation.PendingWait
 	// El historial NO se borra (memoria de 24h). El mensaje queda AUDITADO.
 	msg := mensajeAsignado(a, w, res)
 	if porConf {
-		msg = "¡Listo! 🎉 Tu pedido quedó registrado ✅. " + MensajePorConfirmar(terminaOtra)
+		// También con lo que pidió y cuánto paga (16/12): es la confirmación del pedido.
+		msg = "¡Listo! 🎉 Tu pedido quedó registrado ✅.\n\n" + detalleYPrecio(w, res) + "\n" +
+			MensajePorConfirmar(terminaOtra)
 	}
 	// Si venia de una entrega agendada, deja de estar "buscando repartidor".
 	store.CerrarProgramadoEnEspera(from, true)
@@ -380,14 +382,7 @@ func mensajeAsignado(a *Agent, w conversation.PendingWait, res *georoutes.OrderR
 		b.WriteString(fmt.Sprintf(" (#%d)", res.IDPedido))
 	}
 	b.WriteString(".\n\n")
-
-	for _, l := range w.Lineas() {
-		nombre := strings.TrimSpace(l.ProductoNombre + " " + l.ColorNombre)
-		if nombre == "" {
-			nombre = "cilindro"
-		}
-		b.WriteString(fmt.Sprintf("📦 %d x %s\n", l.Cantidad, nombre))
-	}
+	b.WriteString(detalleYPrecio(w, res))
 
 	// El mismo bloque que cualquier otra asignación (asignacion.go). La placa y el enlace solo
 	// vienen si el backend los mandó (conductor verificado / con GPS real); los minutos, solo si
@@ -399,6 +394,27 @@ func mensajeAsignado(a *Agent, w conversation.PendingWait, res *georoutes.OrderR
 	}
 	b.WriteString("\nYa va en camino. ¡Gracias por tu paciencia!")
 	return ConInvitacionApp(b.String())
+}
+
+// detalleYPrecio son los renglones de lo que pidió y cuánto paga (16/12, ver textoPrecio):
+//
+//	📦 2 x GAS 15KG BLANCO
+//	💵 Total a pagar: *$7.00* (2 x $3.50) · Efectivo
+func detalleYPrecio(w conversation.PendingWait, res *georoutes.OrderResult) string {
+	var b strings.Builder
+	var cantidades []int
+	for _, l := range w.Lineas() {
+		nombre := strings.TrimSpace(l.ProductoNombre + " " + l.ColorNombre)
+		if nombre == "" {
+			nombre = "cilindro"
+		}
+		b.WriteString(fmt.Sprintf("📦 %d x %s\n", l.Cantidad, nombre))
+		cantidades = append(cantidades, l.Cantidad)
+	}
+	if precio := lineaPrecio(res.Total, cantidades, res.FormaPago); precio != "" {
+		b.WriteString(precio + "\n")
+	}
+	return b.String()
 }
 
 // avisarEsperaVencida cierra una espera sin repartidor: avisa al grupo, limpia el estado y le

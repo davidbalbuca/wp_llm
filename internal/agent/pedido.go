@@ -905,11 +905,13 @@ func (a *Agent) registrarPedido(t *turno, from string, args map[string]any) stri
 		mensaje += " (Un repartidor ya tomó tu pedido y va en camino; no hay mapa en vivo ni más " +
 			"datos por ahora, tranquiliza al cliente de que está en curso.)"
 	}
-	mensaje += fmt.Sprintf(" Valor a pagar: $%.2f", totalPagar)
-	if resultado.FormaPago != "" {
-		mensaje += " (" + resultado.FormaPago + ")"
+	// Con el detalle y SIEMPRE (16/12, ver textoPrecio): el repartidor llegaba y el cliente pedía rebaja.
+	cantidades := make([]int, len(lineas))
+	for i, l := range lineas {
+		cantidades[i] = l.Cantidad
 	}
-	mensaje += "."
+	mensaje += " Valor a pagar (DÍSELO SIEMPRE, tal cual, con el detalle): " +
+		textoPrecio(totalPagar, cantidades, resultado.FormaPago) + "."
 	if porConfirmar {
 		mensaje += instruccionPorConfirmar(terminaOtra)
 	}
