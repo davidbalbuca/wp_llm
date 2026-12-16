@@ -61,7 +61,7 @@ func TestPorConfirmarNoSePresentaAlRepartidor(t *testing.T) {
 			t.Errorf("al modelo se le pasó %q de un repartidor que no aceptó: %s", dato, salida)
 		}
 	}
-	if !strings.Contains(salida, "TODAVÍA NO ACEPTÓ") || !strings.Contains(salida, "Valor a pagar: $3.50") {
+	if !strings.Contains(salida, "TODAVÍA NO ACEPTÓ") || !strings.Contains(salida, "Valor a pagar (DÍSELO SIEMPRE, tal cual, con el detalle): $3.50") {
 		t.Errorf("falta la instrucción o el valor: %s", salida)
 	}
 	if tn.ultimoPedido.Conductor != "" || tn.ultimoPedido.Seguimiento != "" || tn.ultimoPedido.MinutosEntrega != 0 {
