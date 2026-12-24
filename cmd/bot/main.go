@@ -1679,6 +1679,8 @@ func notifyOrderReassigned(cfg config.Config, store conversation.Store, pedidoID
 		msg = agent.ConInvitacionApp(agent.MensajeRepartidorAcepto(conductor, placa, minutos, enlace))
 	}
 	agent.QuitarPorConfirmar(phone)
+	// El pedido queda VIVO para el bot (24/12, Esperanza: sin esto un "Listo" le creó otro pedido).
+	agent.AnotarPedidoAceptado(store, phone, pedidoID, primerAviso)
 	if err := avisarCliente(cfg, store, phone, msg); err != nil {
 		reportarFallo(cfg, store, phone, "No se pudo avisar la REASIGNACIÓN a otro conductor",
 			fmt.Sprintf("Pedido #%d. El mensaje no salió: %v", pedidoID, err))
