@@ -225,6 +225,30 @@ func SendText(cfg config.Config, to, body string) error {
 	})
 }
 
+// SendBotonEnlace envía un mensaje con un BOTÓN que abre una URL (interactive "cta_url" de Meta): el cliente ve
+// el texto y el botón, no el link. Dueño, 24/12: "que se cree un botón, no un link https larguísimo". Se usa para
+// el enlace de pedir gas (/p/...). Meta corta el texto del botón a 20 caracteres.
+func SendBotonEnlace(cfg config.Config, to, body, textoBoton, url string) error {
+	return sendPayload(cfg, BotonEnlacePayload(to, body, textoBoton, url))
+}
+
+// BotonEnlacePayload arma el mensaje de SendBotonEnlace (aparte, para probarlo sin salir a Meta).
+func BotonEnlacePayload(to, body, textoBoton, url string) map[string]any {
+	return map[string]any{
+		"messaging_product": "whatsapp",
+		"to":                to,
+		"type":              "interactive",
+		"interactive": map[string]any{
+			"type": "cta_url",
+			"body": map[string]string{"text": trunc(body, 1024)},
+			"action": map[string]any{
+				"name":       "cta_url",
+				"parameters": map[string]string{"display_text": trunc(textoBoton, 20), "url": url},
+			},
+		},
+	}
+}
+
 // firstNonEmpty devuelve el primer string no vacío.
 func firstNonEmpty(vals ...string) string {
 	for _, v := range vals {

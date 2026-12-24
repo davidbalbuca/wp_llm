@@ -711,6 +711,12 @@ func main() {
 			// el chat, no sale: 409 {motivo: humano} y el agente lo suelta.
 			Agente      bool    `json:"agente"`
 			AgenteHoras float64 `json:"agente_horas"`
+			// Boton (24/12): el mensaje va con un botón que abre esta URL (el enlace para pedir gas), en vez del
+			// link a la vista. Ver whatsapp.SendBotonEnlace.
+			Boton *struct {
+				Texto string `json:"texto"`
+				URL   string `json:"url"`
+			} `json:"boton"`
 		}
 		if err := json.NewDecoder(r.Body).Decode(&payload); err != nil || strings.TrimSpace(payload.Phone) == "" || strings.TrimSpace(payload.Text) == "" {
 			w.WriteHeader(http.StatusBadRequest)
@@ -730,8 +736,14 @@ func main() {
 			writeJSON(w, map[string]any{"ok": false, "motivo": "humano"})
 			return
 		}
+		enviar := func() error {
+			if payload.Boton != nil && strings.TrimSpace(payload.Boton.URL) != "" {
+				return whatsapp.SendBotonEnlace(cfg, payload.Phone, payload.Text, payload.Boton.Texto, payload.Boton.URL)
+			}
+			return whatsapp.SendText(cfg, payload.Phone, payload.Text)
+		}
 		if payload.Agente {
-			if err := whatsapp.SendText(cfg, payload.Phone, payload.Text); err != nil {
+			if err := enviar(); err != nil {
 				log.Printf("[send-message] agente: error enviando a %s: %v", payload.Phone, err)
 				w.WriteHeader(http.StatusBadGateway)
 				return
@@ -750,7 +762,7 @@ func main() {
 		} else {
 			avisarSinTomarChat(store, payload.Phone)
 		}
-		if err := whatsapp.SendText(cfg, payload.Phone, payload.Text); err != nil {
+		if err := enviar(); err != nil {
 			log.Printf("[send-message] error enviando a %s: %v", payload.Phone, err)
 			w.WriteHeader(http.StatusBadGateway)
 			return
@@ -1237,6 +1249,13 @@ func processWebhook(cfg config.Config, ag *agent.Agent, store conversation.Store
 			_ = replyClient(cfg, store, inc.From, reply)
 			return
 		}
+	}
+
+	// "Quiero mi enlace para pedir gas": el botón de la página de pedido cuando el enlace venció (24/12). Se le
+	// contesta con un botón nuevo, en código; sin cuenta (nunca pidió) sigue al modelo. Ver agent/enlace_pedir.go.
+	if inc.IsText && ag.ResponderPedirEnlace(inc.From, inc.Text) {
+		log.Printf("[webhook] enlace para pedir enviado a %s", inc.From)
+		return
 	}
 
 	// CONSENTIMIENTO de protección de datos: el cliente está respondiendo al menú "¿aceptas
