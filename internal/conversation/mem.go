@@ -11,6 +11,7 @@ import (
 // memStore es la implementación en memoria de Store.
 // NOTA: se pierde al reiniciar y no sirve con múltiples instancias; para eso está redisStore.
 type memStore struct {
+	agenteHasta        map[string]int64 // chats en manos del agente del backend (24/12)
 	mu                 sync.Mutex
 	chatLeido          map[string]int64
 	direccionTexto     map[string]string
@@ -463,6 +464,21 @@ func (s *memStore) SetChatMode(phone, mode string) {
 		mode = ChatModeBot
 	}
 	s.chatMode[phone] = mode
+}
+
+func (s *memStore) SetAgenteHasta(phone string, hasta int64) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.agenteHasta == nil {
+		s.agenteHasta = map[string]int64{}
+	}
+	s.agenteHasta[phone] = hasta
+}
+
+func (s *memStore) AgenteHasta(phone string) int64 {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.agenteHasta[phone]
 }
 
 func (s *memStore) History(phone string) []*genai.Content {

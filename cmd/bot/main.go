@@ -706,6 +706,11 @@ func main() {
 			// conductor asignado). Esos no apagan al bot; los de una persona sí. Ver
 			// tomarChatAlEscribir.
 			Automatico bool `json:"automatico"`
+			// Agente (24/12): lo manda el AGENTE del backend (rescate, aviso de su pedido). Lo que el cliente
+			// conteste en las próximas AgenteHoras se le pasa al backend (ver agente.go). Si una persona tiene
+			// el chat, no sale: 409 {motivo: humano} y el agente lo suelta.
+			Agente      bool    `json:"agente"`
+			AgenteHoras float64 `json:"agente_horas"`
 		}
 		if err := json.NewDecoder(r.Body).Decode(&payload); err != nil || strings.TrimSpace(payload.Phone) == "" || strings.TrimSpace(payload.Text) == "" {
 			w.WriteHeader(http.StatusBadRequest)
@@ -719,6 +724,21 @@ func main() {
 				writeJSON(w, map[string]any{"ok": false, "motivo": "fuera de la ventana de tiempo"})
 				return
 			}
+		}
+		if payload.Agente && store.GetChatMode(payload.Phone) == conversation.ChatModeHuman {
+			w.WriteHeader(http.StatusConflict)
+			writeJSON(w, map[string]any{"ok": false, "motivo": "humano"})
+			return
+		}
+		if payload.Agente {
+			if err := whatsapp.SendText(cfg, payload.Phone, payload.Text); err != nil {
+				log.Printf("[send-message] agente: error enviando a %s: %v", payload.Phone, err)
+				w.WriteHeader(http.StatusBadGateway)
+				return
+			}
+			dejarAlAgente(store, payload.Phone, payload.Text, payload.AgenteHoras)
+			writeJSON(w, map[string]any{"ok": true})
+			return
 		}
 		store.TouchActivity(payload.Phone) // mantiene viva la sesión de control humano
 		store.LogMessage(payload.Phone, "human", payload.Text)
@@ -1050,6 +1070,11 @@ func processWebhook(cfg config.Config, ag *agent.Agent, store conversation.Store
 			}
 		}
 		log.Printf("[webhook] chat en control humano; el bot no responde a %s", inc.From)
+		return
+	}
+
+	// El AGENTE del backend le escribió por aquí (24/12, agente.go): lo que conteste es para él.
+	if inboundAudit != "" && pasarAlAgente(cfg, store, inc.From, inboundAudit) {
 		return
 	}
 

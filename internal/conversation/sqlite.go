@@ -229,6 +229,13 @@ CREATE TABLE IF NOT EXISTS chat_control (
     updated_at INTEGER NOT NULL
 );
 
+-- Chats en manos del AGENTE del backend (24/12): el agente le escribió al cliente por el bot y lo que el
+-- cliente conteste se le pasa al backend hasta 'hasta' (epoch).
+CREATE TABLE IF NOT EXISTS agente_chat (
+    phone TEXT    PRIMARY KEY,
+    hasta INTEGER NOT NULL
+);
+
 -- Entregas PROGRAMADAS (cliente escribió fuera de horario y agendó una hora). El scheduler
 -- las revisa y a la hora propuesta escribe al cliente para confirmar el pedido.
 CREATE TABLE IF NOT EXISTS scheduled_orders (
@@ -820,6 +827,22 @@ func (s *sqliteStore) SetChatMode(phone, mode string) {
 		phone, mode, time.Now().Unix()); err != nil {
 		log.Printf("[sqlite] SetChatMode %s: %v", phone, err)
 	}
+}
+
+func (s *sqliteStore) SetAgenteHasta(phone string, hasta int64) {
+	if _, err := s.db.Exec(`
+        INSERT INTO agente_chat(phone, hasta) VALUES(?, ?)
+        ON CONFLICT(phone) DO UPDATE SET hasta=excluded.hasta`, phone, hasta); err != nil {
+		log.Printf("[sqlite] SetAgenteHasta %s: %v", phone, err)
+	}
+}
+
+func (s *sqliteStore) AgenteHasta(phone string) int64 {
+	var hasta int64
+	if err := s.db.QueryRow(`SELECT hasta FROM agente_chat WHERE phone = ?`, phone).Scan(&hasta); err != nil {
+		return 0
+	}
+	return hasta
 }
 
 func (s *sqliteStore) History(phone string) []*genai.Content {
