@@ -300,6 +300,13 @@ func (a *Agent) avisarRepartidorAsignado(from string, w conversation.PendingWait
 	}
 	cfg, store := a.cfg, a.store
 	loc, _ := store.GetLocation(from)
+	// ¿El backend ya le dijo "tu repartidor aceptó"? (/internal/order-reassigned deja el pedido activo, ver
+	// AnotarPedidoAceptado). Jorge, 24/12 (#1711): a las 07:58:53 le llegó "✅ ¡Tu repartidor aceptó tu pedido!" y en
+	// el mismo segundo "Estoy confirmando con el repartidor más cercano, en un momento te aviso quién va".
+	yaLoSabe := false
+	if activo, hay := store.GetActivePedido(from); hay && res.IDPedido > 0 && activo == res.IDPedido {
+		yaLoSabe = true
+	}
 
 	store.SetProfile(from, conversation.Profile{Identificacion: w.Identificacion, Nombres: w.Nombres})
 	if res.IDPedido > 0 {
@@ -352,12 +359,7 @@ func (a *Agent) avisarRepartidorAsignado(from string, w conversation.PendingWait
 		store.SetSeguimientoActivo(from, enlace)
 	}
 	// El historial NO se borra (memoria de 24h). El mensaje queda AUDITADO.
-	msg := mensajeAsignado(a, w, res)
-	if porConf {
-		// También con lo que pidió y cuánto paga (16/12): es la confirmación del pedido.
-		msg = "¡Listo! 🎉 Tu pedido quedó registrado ✅.\n\n" + detalleYPrecio(w, res) + "\n" +
-			MensajePorConfirmar(terminaOtra)
-	}
+	msg := textoDelAviso(a, w, res, porConf, terminaOtra, yaLoSabe)
 	// Si venia de una entrega agendada, deja de estar "buscando repartidor".
 	store.CerrarProgramadoEnEspera(from, true)
 	if err := whatsapp.SendText(cfg, from, msg); err == nil {
@@ -366,6 +368,21 @@ func (a *Agent) avisarRepartidorAsignado(from string, w conversation.PendingWait
 		// la IA tiene que saber que se lo mandamos.
 		store.AppendModel(from, msg)
 	}
+}
+
+// textoDelAviso es lo que se le escribe al cerrar la espera: el aviso completo del repartidor, o si todavía no aceptó
+// el pedido registrado con "estoy confirmando". Si el backend YA le dijo que aceptó (yaLoSabe), solo lo que pidió y
+// cuánto paga: nada de "estoy confirmando" después de "tu repartidor aceptó" (Jorge, 24/12).
+func textoDelAviso(a *Agent, w conversation.PendingWait, res *georoutes.OrderResult, porConf, terminaOtra, yaLoSabe bool) string {
+	if !porConf {
+		return mensajeAsignado(a, w, res)
+	}
+	if yaLoSabe {
+		return fmt.Sprintf("📋 Tu pedido #%d:\n\n", res.IDPedido) + detalleYPrecio(w, res)
+	}
+	// También con lo que pidió y cuánto paga (16/12): es la confirmación del pedido.
+	return "¡Listo! 🎉 Tu pedido quedó registrado ✅.\n\n" + detalleYPrecio(w, res) + "\n" +
+		MensajePorConfirmar(terminaOtra)
 }
 
 // mensajeAsignado arma el aviso de "ya tienes repartidor" con TODO lo que el cliente necesita:
