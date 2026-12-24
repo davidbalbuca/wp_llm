@@ -740,6 +740,11 @@ type Store interface {
 	GetChatMode(phone string) string
 	// SetChatMode fija el modo del chat ("bot" o "human").
 	SetChatMode(phone, mode string)
+	// SetAgenteHasta deja el chat en manos del AGENTE del backend hasta ese instante (epoch, 24/12): lo que
+	// escriba el cliente se le pasa al backend en vez de contestarlo el bot. 0 lo suelta.
+	SetAgenteHasta(phone string, hasta int64)
+	// AgenteHasta devuelve hasta cuándo el chat está en manos del agente (0 si no lo está).
+	AgenteHasta(phone string) int64
 	// MarcarChatLeido deja constancia de que alguien abrio este chat en el panel ahora.
 	MarcarChatLeido(phone string)
 
