@@ -531,6 +531,10 @@ func (a *Agent) registrarPedido(t *turno, from string, args map[string]any) stri
 	// guardadas ni menús de dirección). La ubicación es obligatoria.
 	loc, hasLoc := a.store.GetLocation(from)
 	if !hasLoc {
+		// Antes de pedírsela: ¿la tiene guardada en el backend? (24/12, ver direccion_guardada.go).
+		if instruccion, ok := a.ofrecerDireccionGuardada(t, from, pedido, 0, 0); ok {
+			return instruccion
+		}
 		return "Aún no tengo la ubicación del cliente y es obligatoria para el pedido. " +
 			"Pídele que comparta su ubicación de WhatsApp 📎."
 	}

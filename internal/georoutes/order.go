@@ -255,12 +255,15 @@ type SavedDirection struct {
 	Principal  bool    `json:"principal"`
 	Latitude   float64 `json:"latitude"`
 	Longitude  float64 `json:"longitude"`
+	// Legible es la dirección en palabras que arma el backend ("Isabel la Católica", 24/12): la calle de Google o el
+	// lugar conocido de OpenStreetMap, nunca las coordenadas ni "Ubicación de Casa (compartida por WhatsApp)".
+	Legible string `json:"legible"`
 }
 
 // GetDirections devuelve las direcciones guardadas del cliente (GET /getDirectionsClient/,
 // con el JWT del cliente). Sirve para ofrecérselas y que elija una sin re-compartir ubicación.
 func (c *Client) GetDirections(jwt string) ([]SavedDirection, error) {
-	env, status, err := c.doGet("/getDirectionsClient/", jwt)
+	env, status, err := c.doGet("/getDirectionsClient/?legible=1", jwt)
 	if err != nil {
 		return nil, err
 	}

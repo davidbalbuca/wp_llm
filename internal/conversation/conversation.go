@@ -240,7 +240,7 @@ func (l LastOrder) Destino() string {
 	}
 	// Y el respaldo que escribe el backend cuando solo tuvo el pin son las coordenadas
 	// disfrazadas de dirección: mostrárselas es peor que no decirle nada.
-	if strings.HasPrefix(calle, PrefijoDireccionRespaldo) {
+	if EsTextoDeRelleno(calle) {
 		calle = ""
 	}
 	switch {
@@ -260,6 +260,16 @@ const AliasInternoWhatsApp = "WhatsApp"
 // PrefijoDireccionRespaldo es el comienzo del texto que el backend guarda cuando no pudo resolver
 // una calle y solo tenía el pin ("Ubicación compartida por WhatsApp (-2.9, -79.0)").
 const PrefijoDireccionRespaldo = "Ubicación compartida"
+
+// EsTextoDeRelleno: lo que el backend escribe cuando no tiene una calle ("Ubicación compartida por WhatsApp (-2.8,
+// -79.0)", "Ubicación de Casa (compartida por WhatsApp)", 24/12). No es una dirección que se le pueda decir al cliente.
+func EsTextoDeRelleno(calle string) bool {
+	c := strings.TrimSpace(calle)
+	if strings.HasPrefix(c, PrefijoDireccionRespaldo) {
+		return true
+	}
+	return strings.HasPrefix(c, "Ubicación de ") && strings.Contains(c, "(compartida")
+}
 
 // PendingRating indica que un pedido del cliente acaba de ser ENTREGADO y el bot le pidió
 // calificar al conductor. Mientras exista, si el cliente manda una calificación (1-5), el

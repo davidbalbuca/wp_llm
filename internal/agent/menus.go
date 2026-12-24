@@ -19,6 +19,8 @@ import (
 
 	"wp-llm-gas/internal/conversation"
 	"wp-llm-gas/internal/notify"
+
+	"google.golang.org/genai"
 )
 
 // Botones del menú de repetir pedido. Viven aquí (y no en el prompt) para que el interceptor
@@ -194,6 +196,46 @@ func pideRepetirPedido(texto string) bool {
 	}, 2)
 }
 
+// ultimoMenuDeRepetir es el texto del ÚLTIMO mensaje del bot si fue el menú de repetir (con el botón "Repetir lo
+// mismo"). Solo el último: un "sí" contesta lo último que se le preguntó, no algo de hace tres mensajes.
+func ultimoMenuDeRepetir(historial []*genai.Content) (string, bool) {
+	for i := len(historial) - 1; i >= 0; i-- {
+		c := historial[i]
+		if c == nil || c.Role != "model" {
+			continue
+		}
+		for _, p := range c.Parts {
+			if p != nil && strings.Contains(p.Text, BotonRepetirPedido) {
+				return p.Text, true
+			}
+		}
+		return "", false
+	}
+	return "", false
+}
+
+// esLoMismo: "lo mismo", "eso", "igual", "lo de siempre" como respuesta al menú de repetir.
+func esLoMismo(texto string) bool {
+	switch normalizarRespuesta(texto) {
+	case "lo mismo", "el mismo", "lo mismo porfa", "lo mismo por favor", "si lo mismo", "eso", "igual",
+		"lo de siempre", "lo mismo de siempre", "repetir", "repite":
+		return true
+	}
+	return false
+}
+
+// menuNombraDestino: el menú de repetir ya le dijo a dónde ("a tu Casa", "a Benigno Vázquez").
+func menuNombraDestino(menu string, last conversation.LastOrder) bool {
+	m := normalizarRespuesta(menu)
+	for _, d := range []string{last.Alias, last.Direccion, last.Destino()} {
+		d = normalizarRespuesta(d)
+		if len(d) >= 3 && d != "whatsapp" && strings.Contains(m, d) {
+			return true
+		}
+	}
+	return false
+}
+
 // ResponderRepetirPedido resuelve el menú "¿Deseas lo mismo de la última vez?". Si el cliente
 // acepta —tocando el botón O pidiéndolo con palabras (ver pideRepetirPedido)—, el pedido
 // anterior se carga en la ficha EN CÓDIGO y solo se le pide la ubicación: no depende de que el
@@ -202,8 +244,14 @@ func pideRepetirPedido(texto string) bool {
 // "Cambiar el pedido" NO se resuelve aquí: a partir de ahí es una conversación normal (qué
 // color, cuántos) y le toca al modelo.
 func (a *Agent) ResponderRepetirPedido(from, texto string) (string, bool) {
+	menu, hayMenu := ultimoMenuDeRepetir(a.store.History(from))
 	if normalizarRespuesta(texto) != normalizarRespuesta(BotonRepetirPedido) && !pideRepetirPedido(texto) {
-		return "", false
+		// Dora, 24/12: al menú "¿Deseas lo mismo de la última vez: 1 AMARILLO a tu Casa?" contestó "Si" y
+		// después "Lo mismo", escritos; el código solo reconocía el botón y el modelo le pidió la ubicación dos
+		// veces. Un sí suelto vale como el botón SOLO si lo último que le preguntamos fue ESE menú.
+		if !hayMenu || !(respuestasAfirmativas[normalizarRespuesta(texto)] || esLoMismo(texto)) {
+			return "", false
+		}
 	}
 	last, hay := a.store.GetLastOrder(from)
 	if !hay || last.Cantidad < 1 || last.Color == "" {
@@ -229,6 +277,40 @@ func (a *Agent) ResponderRepetirPedido(from, texto string) (string, bool) {
 	a.store.SetPedidoEnCurso(from, ficha)
 
 	if _, hayUbicacion := a.store.GetLocation(from); !hayUbicacion {
+		// Sabemos a dónde fue la última vez: se le PREGUNTA si va al mismo sitio, con el menú de
+		// siempre [Sí, la misma / Otra dirección] (24/12, Jorge: tocó "Repetir lo mismo" y aun así
+		// se le pidió la ubicación, a la misma casa de siempre). Con "Sí, la misma" se registra
+		// (ConfirmarDireccion); con "Otra dirección" se borra y se le pide la de hoy. Preguntar
+		// sigue siendo la regla: lo que cambia es que no tiene que mandarla si es la misma.
+		if last.Latitude != 0 && last.Longitude != 0 && last.Destino() != "" {
+			a.store.SetLocation(from, last.Latitude, last.Longitude)
+			if d, ok := a.direccionGuardadaParaOfrecer(from, last.Latitude, last.Longitude); ok && textoDeLaDireccion(d) != "" {
+				a.store.SetDireccionTexto(from, textoDeLaDireccion(d)) // "Isabel la Católica", no el relleno
+			} else if strings.TrimSpace(last.Direccion) != "" && !conversation.EsTextoDeRelleno(last.Direccion) {
+				a.store.SetDireccionTexto(from, last.Direccion)
+			}
+			// El menú ya le nombró el destino ("… 1 AMARILLO a tu Casa?") y dijo que sí: esa dirección quedó
+			// confirmada, se registra sin preguntarle otra vez.
+			if hayMenu && menuNombraDestino(menu, last) {
+				log.Printf("[menu-repetir] %s: dijo que sí a repetir a %q; se registra ahí", from, last.Destino())
+				t := &turno{}
+				a.runTool(t, from, "registrar_pedido", argsDeLineas(lineas, map[string]any{"direccion_confirmada": true}))
+				a.store.AppendUser(from, texto)
+				if t.menuSent {
+					return "", true
+				}
+				respuesta := a.mensajeDelPedido(t, from)
+				a.store.AppendModel(from, respuesta)
+				return respuesta, true
+			}
+			t := &turno{}
+			if _, ok := a.pedirConfirmacionDireccionLineas(t, from, lineas); ok {
+				log.Printf("[menu-repetir] %s: se le pregunta si va a la misma dirección de la última vez", from)
+				a.store.AppendUser(from, texto)
+				return "", true
+			}
+			a.store.ClearLocation(from) // no salió el menú: como antes, se le pide la ubicación
+		}
 		// Sin ubicación en curso hay que pedírsela igual, aunque sepamos a dónde fue la última
 		// vez: la guardada puede ser vieja y el cliente estar en otro lado. Se nombra el destino
 		// anterior para que entienda por qué se la pedimos otra vez.
