@@ -62,7 +62,7 @@ func destinoLegible(alias, calle string) string {
 //
 // La comprobación estaba repetida en tres sitios con el mismo literal; aquí queda una sola vez.
 func esDireccionDeRespaldo(calle string) bool {
-	return strings.HasPrefix(strings.TrimSpace(calle), prefijoDireccionRespaldo)
+	return conversation.EsTextoDeRelleno(calle)
 }
 
 // prefijoDireccionRespaldo es el comienzo del texto que pone el backend cuando solo tiene el pin.

@@ -284,7 +284,9 @@ func (a *Agent) ResponderRepetirPedido(from, texto string) (string, bool) {
 		// sigue siendo la regla: lo que cambia es que no tiene que mandarla si es la misma.
 		if last.Latitude != 0 && last.Longitude != 0 && last.Destino() != "" {
 			a.store.SetLocation(from, last.Latitude, last.Longitude)
-			if strings.TrimSpace(last.Direccion) != "" {
+			if d, ok := a.direccionGuardadaParaOfrecer(from, last.Latitude, last.Longitude); ok && textoDeLaDireccion(d) != "" {
+				a.store.SetDireccionTexto(from, textoDeLaDireccion(d)) // "Isabel la Católica", no el relleno
+			} else if strings.TrimSpace(last.Direccion) != "" && !conversation.EsTextoDeRelleno(last.Direccion) {
 				a.store.SetDireccionTexto(from, last.Direccion)
 			}
 			// El menú ya le nombró el destino ("… 1 AMARILLO a tu Casa?") y dijo que sí: esa dirección quedó
