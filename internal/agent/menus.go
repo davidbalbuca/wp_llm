@@ -229,6 +229,24 @@ func (a *Agent) ResponderRepetirPedido(from, texto string) (string, bool) {
 	a.store.SetPedidoEnCurso(from, ficha)
 
 	if _, hayUbicacion := a.store.GetLocation(from); !hayUbicacion {
+		// Sabemos a dónde fue la última vez: se le PREGUNTA si va al mismo sitio, con el menú de
+		// siempre [Sí, la misma / Otra dirección] (24/12, Jorge: tocó "Repetir lo mismo" y aun así
+		// se le pidió la ubicación, a la misma casa de siempre). Con "Sí, la misma" se registra
+		// (ConfirmarDireccion); con "Otra dirección" se borra y se le pide la de hoy. Preguntar
+		// sigue siendo la regla: lo que cambia es que no tiene que mandarla si es la misma.
+		if last.Latitude != 0 && last.Longitude != 0 && last.Destino() != "" {
+			a.store.SetLocation(from, last.Latitude, last.Longitude)
+			if strings.TrimSpace(last.Direccion) != "" {
+				a.store.SetDireccionTexto(from, last.Direccion)
+			}
+			t := &turno{}
+			if _, ok := a.pedirConfirmacionDireccionLineas(t, from, lineas); ok {
+				log.Printf("[menu-repetir] %s: se le pregunta si va a la misma dirección de la última vez", from)
+				a.store.AppendUser(from, texto)
+				return "", true
+			}
+			a.store.ClearLocation(from) // no salió el menú: como antes, se le pide la ubicación
+		}
 		// Sin ubicación en curso hay que pedírsela igual, aunque sepamos a dónde fue la última
 		// vez: la guardada puede ser vieja y el cliente estar en otro lado. Se nombra el destino
 		// anterior para que entienda por qué se la pedimos otra vez.
