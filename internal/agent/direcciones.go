@@ -27,11 +27,11 @@ const BotonOtraUbicacion = "Otra ubicación"
 // nunca la eligió. Best-effort: sin cuenta o con el backend caído devuelve nada y el flujo
 // sigue como siempre (pedir la ubicación).
 func (a *Agent) direccionesConNombre(from string) []georoutes.SavedDirection {
-	account, hay := a.store.GetAccount(from)
-	if !hay || account.JWT == "" {
+	jwt, hay := a.jwtVigente(from)
+	if !hay {
 		return nil
 	}
-	dirs, err := a.gr.GetDirections(account.JWT)
+	dirs, err := a.gr.GetDirections(jwt)
 	if err != nil {
 		log.Printf("[dir-guardada] %s: no se pudieron leer las direcciones (%v)", from, err)
 		return nil

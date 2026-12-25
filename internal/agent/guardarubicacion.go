@@ -41,13 +41,13 @@ const maxLargoAlias = 30
 // REGLA DURA: esto NO bloquea el pedido. Si el cliente ignora el menú y sigue pidiendo gas, el
 // flujo continúa con normalidad y la oferta caduca sola.
 func (a *Agent) OfrecerGuardarUbicacion(from string, lat, lng float64) bool {
-	account, hay := a.store.GetAccount(from)
-	if !hay || account.JWT == "" {
+	jwt, hay := a.jwtVigente(from)
+	if !hay {
 		// Cliente nuevo: aún no tiene cuenta ni direcciones. Se le ofrecerá tras su primer
 		// pedido, cuando ya exista en el backend.
 		return false
 	}
-	dirs, err := a.gr.GetDirections(account.JWT)
+	dirs, err := a.gr.GetDirections(jwt)
 	if err != nil {
 		log.Printf("[guardar-ubic] %s: no se pudieron leer las direcciones (%v); no se ofrece", from, err)
 		return false
@@ -126,8 +126,8 @@ func (a *Agent) ResponderGuardarUbicacion(from, texto string) (string, bool) {
 func (a *Agent) guardarUbicacionComo(from, nombre string, pend conversation.PendingGuardarUbicacion) (string, bool) {
 	a.store.ClearPendingGuardarUbicacion(from)
 
-	account, hay := a.store.GetAccount(from)
-	if !hay || account.JWT == "" {
+	jwt, hay := a.jwtVigente(from)
+	if !hay {
 		log.Printf("[guardar-ubic] %s: sin cuenta para guardar %q", from, nombre)
 		return "Seguimos con tu pedido 😊", true
 	}
@@ -139,7 +139,7 @@ func (a *Agent) guardarUbicacionComo(from, nombre string, pend conversation.Pend
 		direccion = "Ubicación de " + nombre + " (compartida por WhatsApp)"
 	}
 
-	if err := a.gr.CreateDirection(account.JWT, nombre, direccion, pend.Latitude, pend.Longitude); err != nil {
+	if err := a.gr.CreateDirection(jwt, nombre, direccion, pend.Latitude, pend.Longitude); err != nil {
 		log.Printf("[guardar-ubic] %s: el backend rechazó guardar %q (%v)", from, nombre, err)
 		return "Seguimos con tu pedido 😊", true
 	}
@@ -147,7 +147,7 @@ func (a *Agent) guardarUbicacionComo(from, nombre string, pend conversation.Pend
 	log.Printf("[guardar-ubic] %s guardó su ubicación como %q", from, nombre)
 	// ¿Ya tenía otra con ESE nombre en otro sitio? La nueva la reemplaza: dos "Casa" mandaron el gas de William a
 	// la que no era (14/12). Ver casasrepetidas.go.
-	reemplazadas := a.reemplazarHomonimas(from, account.JWT, nombre, pend.Latitude, pend.Longitude)
+	reemplazadas := a.reemplazarHomonimas(from, jwt, nombre, pend.Latitude, pend.Longitude)
 	// El nombre entra en el último pedido si es la MISMA ubicación, para que "repetir" pueda
 	// decir "a Casa" desde ya y no a partir del pedido siguiente.
 	if last, hayLast := a.store.GetLastOrder(from); hayLast &&

@@ -34,11 +34,11 @@ func (a *Agent) ResponderPedirEnlace(from, texto string) bool {
 	if !esPedirEnlace(texto) {
 		return false
 	}
-	account, hay := a.store.GetAccount(from)
-	if !hay || account.JWT == "" {
+	jwt, hay := a.jwtVigente(from)
+	if !hay {
 		return false
 	}
-	url, err := a.gr.EnlacePedidoWeb(account.JWT)
+	url, err := a.gr.EnlacePedidoWeb(jwt)
 	if err != nil || url == "" {
 		log.Printf("[enlace-pedir] %s: el backend no dio el enlace: %v", from, err)
 		return false

@@ -22,11 +22,11 @@ import (
 // direccionGuardadaParaOfrecer elige la dirección del backend que se le ofrece: la del punto (lat, lng) si se da (la
 // del último pedido), si no la principal con nombre, si no la última con nombre. False si no tiene ninguna usable.
 func (a *Agent) direccionGuardadaParaOfrecer(from string, lat, lng float64) (georoutes.SavedDirection, bool) {
-	account, hay := a.store.GetAccount(from)
-	if !hay || account.JWT == "" {
+	jwt, hay := a.jwtVigente(from)
+	if !hay {
 		return georoutes.SavedDirection{}, false
 	}
-	dirs, err := a.gr.GetDirections(account.JWT)
+	dirs, err := a.gr.GetDirections(jwt)
 	if err != nil || len(dirs) == 0 {
 		return georoutes.SavedDirection{}, false
 	}
