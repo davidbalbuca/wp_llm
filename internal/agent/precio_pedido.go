@@ -38,3 +38,21 @@ func lineaPrecio(total float64, cantidades []int, formaPago string) string {
 	monto := fmt.Sprintf("$%.2f", total)
 	return "💵 Total a pagar: *" + monto + "*" + strings.TrimPrefix(t, monto)
 }
+
+// LineaPrecio es lineaPrecio para quien está fuera del paquete (el aviso "tu repartidor aceptó" de main.go).
+func LineaPrecio(total float64, cantidades []int, formaPago string) string {
+	return lineaPrecio(total, cantidades, formaPago)
+}
+
+// ConPrecio agrega el renglón del precio al final de un aviso. Sin precio (backend viejo o sin total), el aviso
+// queda igual.
+//
+// Dueño, 28/12: "no está mandando el precio el bot nuevamente". Del 26 al 28/12, de 78 avisos de pedido solo 1
+// tenía el precio: casi todos los pedidos llegan por "✅ ¡Tu repartidor aceptó tu pedido…!" (el backend avisa
+// cuando el conductor toma la oferta) y ese aviso nunca lo llevó.
+func ConPrecio(aviso, precio string) string {
+	if strings.TrimSpace(precio) == "" {
+		return aviso
+	}
+	return strings.TrimRight(aviso, "\n ") + "\n\n" + precio
+}
