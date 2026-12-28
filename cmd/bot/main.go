@@ -405,6 +405,10 @@ func main() {
 			SeguimientoToken string `json:"seguimiento_token"`
 			// PrimerAviso (18/10): es el primer repartidor que conoce el cliente, recién aceptó.
 			PrimerAviso bool `json:"primer_aviso"`
+			// Cuánto paga (28/12): total del pedido (los cuatro rubros), cantidad por línea y forma de pago.
+			Total      float64 `json:"total"`
+			Cantidades []int   `json:"cantidades"`
+			FormaPago  string  `json:"forma_pago"`
 		}
 		if err := json.NewDecoder(r.Body).Decode(&payload); err != nil || payload.PedidoID <= 0 {
 			w.WriteHeader(http.StatusBadRequest)
@@ -412,7 +416,8 @@ func main() {
 		}
 		w.WriteHeader(http.StatusOK)
 		go notifyOrderReassigned(cfg, store, payload.PedidoID, payload.Telefono, payload.Conductor,
-			payload.Placa, payload.Minutos, payload.SeguimientoToken, payload.PrimerAviso)
+			payload.Placa, payload.Minutos, payload.SeguimientoToken, payload.PrimerAviso,
+			agent.LineaPrecio(payload.Total, payload.Cantidades, payload.FormaPago))
 	})
 
 	// El pedido perdio a su repartidor y el backend se lo esta ofreciendo a otros. El pedido
@@ -1671,7 +1676,7 @@ func notifyOrderSearching(cfg config.Config, store conversation.Store, pedidoID 
 // notifyOrderReassigned avisa al cliente por WhatsApp que su pedido fue REASIGNADO a un nuevo
 // repartidor (el anterior canceló). El pedido sigue vivo, así que NO se limpia el historial.
 func notifyOrderReassigned(cfg config.Config, store conversation.Store, pedidoID int, telefono, conductor,
-	placa string, minutosRuta int, token string, primerAviso bool) {
+	placa string, minutosRuta int, token string, primerAviso bool, precio string) {
 	phone := telefono
 	if p, ok := store.GetOrderPhone(pedidoID); ok && p != "" {
 		phone = p
@@ -1695,7 +1700,9 @@ func notifyOrderReassigned(cfg config.Config, store conversation.Store, pedidoID
 	msg := agent.ConInvitacionApp(agent.MensajeReasignado(conductor, placa, minutos, enlace))
 	if primerAviso {
 		// El repartidor recién aceptó y es el primero que conoce (18/10): no es un "nuevo repartidor".
-		msg = agent.ConInvitacionApp(agent.MensajeRepartidorAcepto(conductor, placa, minutos, enlace))
+		// Con el PRECIO (28/12): este es el aviso que recibe casi todo pedido del bot (el conductor toma la
+		// oferta), y no lo traía; el "Tu pedido está confirmado" con precio del 16/12 ya casi no sale.
+		msg = agent.ConInvitacionApp(agent.ConPrecio(agent.MensajeRepartidorAcepto(conductor, placa, minutos, enlace), precio))
 	}
 	agent.QuitarPorConfirmar(phone)
 	// El pedido queda VIVO para el bot (24/12, Esperanza: sin esto un "Listo" le creó otro pedido).

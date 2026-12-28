@@ -54,3 +54,21 @@ func TestPorConfirmarTambienTraeElPrecio(t *testing.T) {
 		t.Errorf("got %q", got)
 	}
 }
+
+// Caso del 28/12: el aviso "tu repartidor aceptó" (el que recibe casi todo pedido) ahora trae el precio.
+func TestAvisoRepartidorAceptoConPrecio(t *testing.T) {
+	aviso := ConPrecio(MensajeRepartidorAcepto("JUAN MANUEL", "ADX-0123", 8, ""), LineaPrecio(7, []int{2}, "EFECTIVO"))
+	if !strings.HasSuffix(aviso, "💵 Total a pagar: *$7.00* (2 x $3.50) · Efectivo") {
+		t.Fatalf("sin el precio al final: %q", aviso)
+	}
+	if !strings.HasPrefix(aviso, "✅ ¡Tu repartidor aceptó tu pedido") {
+		t.Fatalf("cambió el aviso: %q", aviso)
+	}
+}
+
+func TestSinTotalElAvisoQuedaIgual(t *testing.T) {
+	base := MensajeRepartidorAcepto("JUAN", "", 0, "")
+	if got := ConPrecio(base, LineaPrecio(0, nil, "")); got != base {
+		t.Fatalf("backend viejo (sin total): el aviso no debe cambiar: %q", got)
+	}
+}
