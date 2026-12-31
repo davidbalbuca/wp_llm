@@ -160,6 +160,7 @@ func (a *Agent) cancelarPedido(from string) string {
 // cliente que nunca había pedido nada, y mandó a un operador a confirmar la cancelación de un
 // pedido inexistente. Ver motivocancelacion.go.
 func (a *Agent) cancelarPedidoConMotivo(from string) (string, motivoCancelacion) {
+	OlvidarCambioDeColor(a.store, from) // canceló: el próximo pedido empieza de cero (cambio_color.go)
 	account, ok := a.store.GetAccount(from)
 	if !ok || account.Username == "" {
 		// Sin cuenta no puede haber pedido: el cliente no completó ninguno. Estado NORMAL.
@@ -308,6 +309,7 @@ func (a *Agent) avisarSinRepartidor(from string, w conversation.PendingWait, mot
 // cancelarEspera descarta el pedido en espera cuando el cliente NO quiere esperar. Antes de
 // descartarlo lo registra como NO ASIGNADO en el backend, para gestión manual.
 func (a *Agent) cancelarEspera(from string) string {
+	OlvidarCambioDeColor(a.store, from)
 	w, hayEspera := a.store.GetPendingWait(from)
 	if hayEspera {
 		a.avisarSinRepartidor(from, w, "El cliente NO quiso esperar. Quedó en No asignados.")

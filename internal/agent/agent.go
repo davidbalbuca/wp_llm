@@ -108,6 +108,8 @@ type Agent struct {
 	// pasa aunque el menú salga con otra cosa. Pasó con la dirección, que mostraba la calle sin
 	// el nombre que el cliente le había puesto.
 	enviarMenu func(from, cuerpo string, opciones []string) error
+	// enviarTexto, lo mismo para un texto que sale sin turno del cliente (cambio_color.go). nil = WhatsApp.
+	enviarTexto func(from, texto string) error
 	// enviarBoton manda el mensaje con el botón del enlace para pedir; nil = whatsapp.SendBotonEnlace. Los tests lo
 	// sustituyen (ver enlace_pedir.go).
 	enviarBoton func(from, cuerpo, textoBoton, url string) error

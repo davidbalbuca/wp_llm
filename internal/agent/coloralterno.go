@@ -16,6 +16,7 @@ import (
 
 	"wp-llm-gas/internal/conversation"
 	"wp-llm-gas/internal/georoutes"
+	"wp-llm-gas/internal/whatsapp"
 )
 
 // ofrecerColorAlterno consulta las alternativas y, si hay, manda el menú de cambio. Devuelve
@@ -130,6 +131,12 @@ func (a *Agent) ofrecerColorEquivalenteEnEspera(from, jwt string, lat, lng float
 	if !ok {
 		return false
 	}
+	if c, hay := cambioDeColorVigente(a.store, from); hay && c.Final {
+		// Ya cambió y volvió (o no se le ofrece más): sin rebote (cambio_color.go).
+		w.ColorAlternoOfrecido = true
+		a.store.SetPendingWait(from, w)
+		return false
+	}
 	w.ChequeoColorAt = ahora.Unix()
 	a.store.SetPendingWait(from, w)
 
@@ -147,12 +154,21 @@ func (a *Agent) ofrecerColorEquivalenteEnEspera(from, jwt string, lat, lng float
 	switch {
 	case len(res.Lista) > 0:
 		alt = res.Lista[0]
-		cuerpo = fmt.Sprintf("Sigo buscando tu cilindro %s 🔎. Ahora sí tengo %s cerca, que es el "+
-			"mismo gas. ¿Te lo envío en %s?", original, alt.Color, alt.Color)
+		cuerpo = fmt.Sprintf("Sigo buscando tu cilindro %s 🔎. Ahora sí tengo %s cerca: es el mismo gas "+
+			"y el mismo precio, solo cambia el color del tanque. ¿Te lo envío en %s?", original, alt.Color, alt.Color)
 	case res.MasRapido != nil && res.MasRapido.IDColor > 0:
 		alt = *res.MasRapido
 		cuerpo = TextoColorMasRapido(original, alt)
 	default:
+		return false
+	}
+	switch queHacerConLaOferta(a.store, from, alt.Color) {
+	case "volver":
+		return a.volverAlColorOriginal(from, w, alt.Color)
+	case "nada":
+		log.Printf("[color-alterno] %s ya cambió de color una vez; no se le ofrece %s (sin rebote)", from, alt.Color)
+		w.ColorAlternoOfrecido = true
+		a.store.SetPendingWait(from, w)
 		return false
 	}
 	opciones := []string{botonSiAlterno(alt.Color), BotonSeguirEsperando}
@@ -181,6 +197,32 @@ func (a *Agent) ofrecerColorEquivalenteEnEspera(from, jwt string, lat, lng float
 	return true
 }
 
+// volverAlColorOriginal: ya había cambiado de color y apareció un repartidor con el que pidió AL PRINCIPIO. Se
+// vuelve a ese sin preguntarle (es lo que quería) y ya no se le ofrece nada más (cambio_color.go). Mismo camino que
+// su "sí": se cierra la búsqueda de ahora y se registra con el color original.
+func (a *Agent) volverAlColorOriginal(from string, w conversation.PendingWait, original string) bool {
+	log.Printf("[color-alterno] %s: hay %s, el color que pidió al principio; se vuelve sin preguntar (busqueda %d)",
+		from, original, w.IDBusqueda)
+	anotarCambioDeColor(a.store, from, w.ColorNombre, original)
+	cerrarCambioDeColor(a.store, from)
+	a.cerrarEsperaYBusqueda(from, "vuelve a su color "+original)
+	t := &turno{}
+	a.runTool(t, from, "registrar_pedido", map[string]any{"color": original, "cantidad": w.Cantidad})
+	aviso := fmt.Sprintf("¡Buenas noticias! 🙌 Encontré un repartidor con tu cilindro %s, el que pediste al "+
+		"principio, así que te lo cambio a %s.", strings.ToUpper(original), strings.ToUpper(original))
+	if !t.menuSent {
+		aviso += "\n\n" + a.mensajeDelPedido(t, from)
+	}
+	if a.enviarTexto != nil {
+		_ = a.enviarTexto(from, aviso)
+	} else if err := whatsapp.SendText(a.cfg, from, aviso); err != nil {
+		log.Printf("[color-alterno] %s: el aviso de la vuelta a %s no salió (%v)", from, original, err)
+	}
+	a.store.LogMessage(from, "system", aviso)
+	a.store.AppendModel(from, aviso)
+	return true
+}
+
 // TextoColorMasRapido: hay repartidores de su color pero ninguno lo tomó, y uno con un color
 // equivalente se lo puede llevar. Natural y corto, sin prometerle el tiempo de alguien que no
 // contesta.
@@ -189,8 +231,8 @@ func TextoColorMasRapido(original string, alt georoutes.AlternativaColor) string
 	if alt.Minutos != nil && *alt.Minutos > 0 {
 		llega = fmt.Sprintf("que llega en unos %d min", *alt.Minutos)
 	}
-	return fmt.Sprintf("Todavía ningún repartidor con cilindro %s tomó tu pedido 😕. Tengo uno con %s %s "+
-		"(es el mismo gas y el mismo precio). ¿Te lo envío en %s?",
+	return fmt.Sprintf("Todavía ningún repartidor con cilindro %s tomó tu pedido 😕. Tengo uno con %s %s: "+
+		"es el mismo gas y el mismo precio, solo cambia el color del tanque. ¿Te lo envío en %s?",
 		strings.ToUpper(original), strings.ToUpper(alt.Color), llega, strings.ToLower(alt.Color))
 }
 
@@ -224,6 +266,7 @@ func (a *Agent) ResponderCambioColor(from, texto string) (string, bool) {
 	switch {
 	case respuesta == normalizarRespuesta(botonSiAlterno(sw.ColorAlterno)) || respuestasAfirmativas[respuesta]:
 		a.store.ClearPendingColorSwap(from)
+		anotarCambioDeColor(a.store, from, sw.ColorOriginal, sw.ColorAlterno)
 		log.Printf("[color-alterno] %s aceptó el cambio a %s; se registra en código", from, sw.ColorAlterno)
 		if sw.DuranteEspera {
 			// Se cierra la busqueda del color original ANTES de registrar: si no, quedarian dos
@@ -251,8 +294,9 @@ func (a *Agent) ResponderCambioColor(from, texto string) (string, bool) {
 		}
 		log.Printf("[color-alterno] %s no quiso el cambio a %s; sigue esperando su %s", from,
 			sw.ColorAlterno, sw.ColorOriginal)
+		darSegundaOportunidad(a.store, from, sw)
 		return fmt.Sprintf("Perfecto 👍 Sigo buscando un repartidor con tu cilindro %s y te aviso "+
-			"apenas lo tenga.", strings.ToLower(sw.ColorOriginal)), true
+			"apenas lo tenga.", strings.ToLower(sw.ColorOriginal)) + textoSegundaOportunidad(sw.ColorAlterno), true
 
 	case respuesta == normalizarRespuesta(BotonNoCambioColor) || respuestasNegativas[respuesta]:
 		a.store.ClearPendingColorSwap(from)
@@ -337,6 +381,7 @@ func (a *Agent) responderColorDelRespaldo(from, respuesta string, sw conversatio
 			return fmt.Sprintf("Uy, nuestro camión ya no puede llevarlo 😕. Sigo buscando tu cilindro %s "+
 				"y te aviso apenas lo tenga.", strings.ToLower(sw.ColorOriginal)), true
 		}
+		anotarCambioDeColor(a.store, from, sw.ColorOriginal, sw.ColorAlterno)
 		log.Printf("[respaldo-color] %s aceptó %s; se lo lleva el camión", from, sw.ColorAlterno)
 		// El aviso con el repartidor, la placa y el seguimiento lo manda la búsqueda al verla ASIGNADA.
 		return fmt.Sprintf("¡Listo! 🚚 Te lo llevamos en %s con nuestro camión. En un momento te paso "+

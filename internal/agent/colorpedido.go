@@ -25,6 +25,7 @@ import (
 	"unicode/utf8"
 
 	"wp-llm-gas/internal/conversation"
+	"wp-llm-gas/internal/whatsapp"
 )
 
 // OfertaColorPedido es lo que manda el backend en /internal/order-color-offer.
@@ -47,9 +48,11 @@ func TextoColorDelPedido(o OfertaColorPedido) string {
 	if o.Minutos > 0 {
 		llega = fmt.Sprintf(" a unos %d min", o.Minutos)
 	}
-	return fmt.Sprintf("No encuentro repartidor con cilindro %s cerca, pero tengo uno con %s%s. ¿Te sirve el %s? "+
-		"(mismo precio)", strings.ToUpper(o.ColorActual), strings.ToUpper(o.ColorAlterno), llega,
-		strings.ToUpper(o.ColorAlterno))
+	// "Es el mismo gas... solo cambia el color del tanque" (31/12): lo que le explicó a mano una persona del equipo a
+	// …4231, que decía "No, espero NARANJA". Antes decía solo "(mismo precio)".
+	return fmt.Sprintf("No encuentro repartidor con cilindro %s cerca, pero tengo uno con %s%s. Es el mismo gas y "+
+		"el mismo precio, solo cambia el color del tanque. ¿Te sirve el %s?", strings.ToUpper(o.ColorActual),
+		strings.ToUpper(o.ColorAlterno), llega, strings.ToUpper(o.ColorAlterno))
 }
 
 // Botones del menú (máx. 20 caracteres en WhatsApp: si el color es muy largo, el genérico).
@@ -84,6 +87,14 @@ func (a *Agent) OfrecerColorDelPedido(from string, o OfertaColorPedido) bool {
 			from, o.IDPedido)
 		return false
 	}
+	switch queHacerConLaOferta(a.store, from, o.ColorAlterno) {
+	case "volver":
+		return a.volverAlColorOriginalDelPedido(from, o)
+	case "nada":
+		log.Printf("[color-pedido] %s ya cambió de color una vez; no se le ofrece %s para el pedido %d (sin rebote)",
+			from, o.ColorAlterno, o.IDPedido)
+		return false
+	}
 	cuerpo := TextoColorDelPedido(o)
 	opciones := []string{botonSiColorPedido(o.ColorAlterno), botonNoColorPedido(o.ColorActual)}
 	if err := a.mandarMenu(from, cuerpo, opciones); err != nil {
@@ -107,7 +118,19 @@ func (a *Agent) OfrecerColorDelPedido(from string, o OfertaColorPedido) bool {
 // los demás menús y también con el chat en manos de una persona.
 func (a *Agent) ResponderColorDelPedido(from, texto string) (string, bool) {
 	sw, hay := a.store.GetPendingColorSwap(from)
-	if !hay || sw.IDPedido <= 0 {
+	if !hay {
+		// Dijo "no" hace poco y ahora escribe el color que se le ofreció (cambio_color.go): se hace el cambio.
+		if so, vale := tomarSegundaOportunidad(a.store, from, texto); vale {
+			log.Printf("[color] %s cambió de idea: ahora sí quiere %s", from, so.ColorAlterno)
+			a.store.SetPendingColorSwap(from, so)
+			if so.IDPedido > 0 {
+				return a.responderColorDelPedido(from, botonSiColorPedido(so.ColorAlterno), so)
+			}
+			return a.ResponderCambioColor(from, botonSiAlterno(so.ColorAlterno))
+		}
+		return "", false
+	}
+	if sw.IDPedido <= 0 {
 		return "", false
 	}
 	return a.responderColorDelPedido(from, texto, sw)
@@ -133,13 +156,17 @@ func (a *Agent) responderColorDelPedido(from, texto string, sw conversation.Pend
 		respuesta == normalizarRespuesta(botonSiAlterno(sw.ColorAlterno)) || respuestasAfirmativas[respuesta]:
 		a.store.ClearPendingColorSwap(from)
 		msg = a.aceptarColorDelPedido(from, sw)
+		if strings.HasPrefix(msg, "Listo, cambié") {
+			anotarCambioDeColor(a.store, from, sw.ColorOriginal, sw.ColorAlterno)
+		}
 
 	case respuesta == normalizarRespuesta(botonNoColorPedido(sw.ColorOriginal)) ||
 		respuesta == normalizarRespuesta(BotonSeguirEsperando) || noAlColorDelPedido[respuesta]:
 		a.store.ClearPendingColorSwap(from)
 		log.Printf("[color-pedido] %s no quiso %s para el pedido %d; sigue su %s", from, sw.ColorAlterno,
 			sw.IDPedido, sw.ColorOriginal)
-		msg = fmt.Sprintf("Perfecto, sigo buscando tu %s 🙏", original)
+		darSegundaOportunidad(a.store, from, sw)
+		msg = fmt.Sprintf("Perfecto, sigo buscando tu %s 🙏", original) + textoSegundaOportunidad(sw.ColorAlterno)
 
 	default:
 		return "", false // una pregunta, un matiz: lo atiende el modelo (o la persona del chat)
@@ -181,6 +208,33 @@ func (a *Agent) aceptarColorDelPedido(from string, sw conversation.PendingColorS
 	return noDisponible
 }
 
+// volverAlColorOriginalDelPedido: el pedido ya había cambiado de color y el backend ofrece el que pidió AL PRINCIPIO.
+// Se cambia sin preguntarle (cambio_color.go). Si el backend no lo deja, no se le dice nada: su pedido sigue igual.
+func (a *Agent) volverAlColorOriginalDelPedido(from string, o OfertaColorPedido) bool {
+	sw := conversation.PendingColorSwap{ColorOriginal: o.ColorActual, ColorAlterno: o.ColorAlterno,
+		IDColorAlterno: o.IDColorAlterno, IDPedido: o.IDPedido, OfrecidoAt: time.Now().Unix()}
+	msg := a.aceptarColorDelPedido(from, sw)
+	if !strings.HasPrefix(msg, "Listo, cambié") {
+		log.Printf("[color-pedido] %s: no se pudo volver a %s en el pedido %d (%s)", from, o.ColorAlterno, o.IDPedido, msg)
+		return false
+	}
+	anotarCambioDeColor(a.store, from, o.ColorActual, o.ColorAlterno)
+	cerrarCambioDeColor(a.store, from)
+	aviso := fmt.Sprintf("¡Buenas noticias! 🙌 Encontré un repartidor con tu cilindro %s, el que pediste al "+
+		"principio, así que cambié tu pedido a %s. Estoy confirmando con el repartidor 🚚",
+		strings.ToUpper(o.ColorAlterno), strings.ToUpper(o.ColorAlterno))
+	if a.enviarTexto != nil {
+		_ = a.enviarTexto(from, aviso)
+	} else if err := whatsapp.SendText(a.cfg, from, aviso); err != nil {
+		log.Printf("[color-pedido] %s: el aviso de la vuelta a %s no salió (%v)", from, o.ColorAlterno, err)
+	}
+	a.store.LogMessage(from, "system", aviso)
+	a.store.AppendModel(from, aviso)
+	log.Printf("[color-pedido] %s: pedido %d vuelve a %s, el color que pidió al principio, sin preguntar",
+		from, o.IDPedido, o.ColorAlterno)
+	return true
+}
+
 // recordarColorNuevo deja el color nuevo donde el bot lo vuelve a decir: la espera (si el pedido
 // vino de una búsqueda, el aviso de "ya tienes repartidor" lo nombra) y el último pedido ("repetir
 // lo mismo").
@@ -199,6 +253,7 @@ func (a *Agent) recordarColorNuevo(from string, sw conversation.PendingColorSwap
 // OlvidarColorDelPedido borra la oferta pendiente de ESE pedido cuando el pedido terminó (entregado,
 // cancelado, cerrado sin repartidor): ya no hay nada que cambiar.
 func OlvidarColorDelPedido(store conversation.Store, from string, idpedido int) {
+	OlvidarCambioDeColor(store, from) // el próximo pedido empieza de cero (cambio_color.go)
 	if sw, hay := store.GetPendingColorSwap(from); hay && sw.IDPedido > 0 && sw.IDPedido == idpedido {
 		store.ClearPendingColorSwap(from)
 	}
