@@ -105,8 +105,18 @@ func (a *Agent) esperaBackend(from string, w conversation.PendingWait) {
 	for {
 		<-ticker.C
 		// Si el cliente canceló (o ya se resolvió) mientras esperaba, salir sin avisar.
-		if _, sigue := a.store.GetPendingWait(from); !sigue {
+		actual, sigue := a.store.GetPendingWait(from)
+		if !sigue {
 			return
+		}
+		// La espera ahora es de OTRA búsqueda (31/12): aceptó otro color, así que se cerró esta y se registró otra.
+		// El candado de startWaitForDriver no deja arrancar una segunda goroutine, de modo que la nueva no la miraba
+		// nadie, y esta, al ver SU búsqueda cancelada, borraba la espera nueva. Se pasa a seguir la nueva.
+		if actual.IDBusqueda > 0 && actual.IDBusqueda != idBusqueda {
+			log.Printf("[busqueda] %s: la espera pasó de la busqueda %d a la %d; se sigue la nueva", from,
+				idBusqueda, actual.IDBusqueda)
+			idBusqueda, w = actual.IDBusqueda, actual
+			limite = time.Now().Add(topeBusqueda)
 		}
 
 		estado, err := a.gr.EstadoBusqueda(tokens.Access, idBusqueda)
@@ -145,7 +155,10 @@ func (a *Agent) esperaBackend(from string, w conversation.PendingWait) {
 			return
 		case georoutes.BusquedaCancelado:
 			log.Printf("[busqueda] %s la busqueda %d quedo cancelada", from, idBusqueda)
-			a.store.ClearPendingWait(from)
+			// Solo si la espera sigue siendo de ESTA búsqueda: si entretanto se registró otra, no se la borra.
+			if ahora, hay := a.store.GetPendingWait(from); hay && ahora.IDBusqueda == idBusqueda {
+				a.store.ClearPendingWait(from)
+			}
 			return
 		}
 
@@ -437,6 +450,7 @@ func detalleYPrecio(w conversation.PendingWait, res *georoutes.OrderResult) stri
 // avisarEsperaVencida cierra una espera sin repartidor: avisa al grupo, limpia el estado y le
 // pide disculpas al cliente. La usan los DOS caminos de espera.
 func (a *Agent) avisarEsperaVencida(from string, w conversation.PendingWait, motivo string) {
+	OlvidarCambioDeColor(a.store, from) // se cerró sin repartidor: el próximo pedido empieza de cero (cambio_color.go)
 	cfg, store := a.cfg, a.store
 	// Al grupo ANTES de limpiar el estado: es cuando todavía se tiene el pedido completo.
 	if w.IDProducto > 0 || len(w.Items) > 0 {

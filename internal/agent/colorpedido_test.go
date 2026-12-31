@@ -81,7 +81,8 @@ func TestSeLeOfreceElBlancoSinNombrarAlRepartidor(t *testing.T) {
 		t.Fatal("no se le ofreció el blanco")
 	}
 	want := "No encuentro repartidor con cilindro AMARILLO cerca, pero tengo uno con BLANCO a unos 4 min. " +
-		"¿Te sirve el BLANCO? (mismo precio) [Sí, BLANCO / No, espero AMARILLO]"
+		"Es el mismo gas y el mismo precio, solo cambia el color del tanque. ¿Te sirve el BLANCO? " +
+		"[Sí, BLANCO / No, espero AMARILLO]"
 	if len(*menus) != 1 || (*menus)[0] != want {
 		t.Fatalf("menú = %v\nquiero %q", *menus, want)
 	}
@@ -163,7 +164,9 @@ func TestSiDiceQueNoNoSeTocaNada(t *testing.T) {
 	for _, texto := range []string{"No, espero AMARILLO", "no"} {
 		ag.OfrecerColorDelPedido(clienteAmarillo, blancoParaEl501)
 		reply, manejado := ag.ResponderColorDelPedido(clienteAmarillo, texto)
-		if !manejado || reply != "Perfecto, sigo buscando tu AMARILLO 🙏" {
+		// Y la segunda oportunidad (31/12, cambio_color.go): lo que le explicó a mano una persona a …4231.
+		if !manejado || !strings.HasPrefix(reply, "Perfecto, sigo buscando tu AMARILLO 🙏 Si cambias de idea, "+
+			"escríbeme *BLANCO*") {
 			t.Errorf("%q: respuesta = %q", texto, reply)
 		}
 		if _, hay := store.GetPendingColorSwap(clienteAmarillo); hay {
